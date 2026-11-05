@@ -30,22 +30,22 @@
 #ifndef NEARGYE_NSTD_ATTRIBUTES_HPP
 #define NEARGYE_NSTD_ATTRIBUTES_HPP
 
-#if !defined(NEARGYE_ATTR_HAS_CPP_ATTRIBUTE)
-#  if defined(__has_cpp_attribute)
-#    define NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(x) __has_cpp_attribute(x)
-#  else
-#    define NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(x) 0
-#  endif
-#  define NEARGYE_ATTR_HAS_CPP_ATTRIBUTE_DEFINED
+#if defined(__has_cpp_attribute)
+#  define NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(x) __has_cpp_attribute(x)
+#else
+#  define NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(x) 0
 #endif
 
-#if !defined(NEARGYE_ATTR_HAS_BUILTIN)
-#  if defined(__has_builtin)
-#    define NEARGYE_ATTR_HAS_BUILTIN(x) __has_builtin(x)
-#  else
-#    define NEARGYE_ATTR_HAS_BUILTIN(x) 0
-#  endif
-#  define NEARGYE_ATTR_HAS_BUILTIN_DEFINED
+#if defined(__has_builtin)
+#  define NEARGYE_ATTR_HAS_BUILTIN(x) __has_builtin(x)
+#else
+#  define NEARGYE_ATTR_HAS_BUILTIN(x) 0
+#endif
+
+#if defined(__has_attribute)
+#  define NEARGYE_ATTR_HAS_ATTRIBUTE(x) __has_attribute(x)
+#else
+#  define NEARGYE_ATTR_HAS_ATTRIBUTE(x) 0
 #endif
 
 #if defined(_MSVC_LANG)
@@ -99,6 +99,8 @@
 #    define ATTR_FALLTHROUGH [[clang::fallthrough]];
 #  elif defined(__GNUC__) && __GNUC__ >= 7 && NEARGYE_ATTR_CPLUSPLUS >= 201103L
 #    define ATTR_FALLTHROUGH [[gnu::fallthrough]];
+#  elif (defined(__clang__) || defined(__GNUC__)) && NEARGYE_ATTR_HAS_ATTRIBUTE(fallthrough)
+#    define ATTR_FALLTHROUGH __attribute__((__fallthrough__));
 #  else
 #    define ATTR_FALLTHROUGH /*fallthrough*/
 #  endif
@@ -112,6 +114,8 @@
 #    define ATTR_ASSUME(EXPR) __assume(EXPR)
 #  elif NEARGYE_ATTR_HAS_BUILTIN(__builtin_assume)
 #    define ATTR_ASSUME(EXPR) __builtin_assume(EXPR)
+#  elif defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 13
+#    define ATTR_ASSUME(EXPR) __attribute__((__assume__(EXPR)))
 #  else
 #    define ATTR_ASSUME(EXPR) static_cast<void>(0)
 #  endif
@@ -120,6 +124,9 @@
 // ATTR_NODISCARD encourages the compiler to issue a warning if the return value is discarded.
 #if !defined(ATTR_NODISCARD)
 #  if NEARGYE_ATTR_CPLUSPLUS >= 201703L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(nodiscard)
+#    define ATTR_NODISCARD [[nodiscard]]
+// GCC cannot silence __warn_unused_result__ with a cast to void and rejects it on class types.
+#  elif !defined(__clang__) && defined(__GNUC__) && NEARGYE_ATTR_CPLUSPLUS >= 201103L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(nodiscard)
 #    define ATTR_NODISCARD [[nodiscard]]
 #  elif defined(__clang__) || defined(__GNUC__)
 #    define ATTR_NODISCARD __attribute__((__warn_unused_result__))
@@ -153,20 +160,21 @@
 #endif
 
 // ATTR_LIKELY hints that the expression is true.
+// The conditional operator converts to bool without the cast that GCC -Wuseless-cast reports for bool arguments.
 #if !defined(ATTR_LIKELY)
 #  if defined(__clang__) || defined(__GNUC__)
-#    define ATTR_LIKELY(x) __builtin_expect(static_cast<bool>(x), 1)
+#    define ATTR_LIKELY(x) (__builtin_expect((x) ? true : false, 1) != 0)
 #  else
-#    define ATTR_LIKELY(x) (static_cast<bool>(x))
+#    define ATTR_LIKELY(x) ((x) ? true : false)
 #  endif
 #endif
 
 // ATTR_UNLIKELY hints that the expression is false.
 #if !defined(ATTR_UNLIKELY)
 #  if defined(__clang__) || defined(__GNUC__)
-#    define ATTR_UNLIKELY(x) __builtin_expect(static_cast<bool>(x), 0)
+#    define ATTR_UNLIKELY(x) (__builtin_expect((x) ? true : false, 0) != 0)
 #  else
-#    define ATTR_UNLIKELY(x) (static_cast<bool>(x))
+#    define ATTR_UNLIKELY(x) ((x) ? true : false)
 #  endif
 #endif
 
@@ -184,25 +192,18 @@
 // https://devblogs.microsoft.com/cppblog/msvc-cpp20-and-the-std-cpp20-switch/#msvc-extensions-and-abi
 // https://github.com/microsoft/STL/issues/1364
 #if !defined(ATTR_NO_UNIQUE_ADDRESS)
-#  if defined(_MSC_VER) && defined(_MSVC_LANG) && _MSVC_LANG >= 202002L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(msvc::no_unique_address)
+#  if defined(_MSC_VER) && NEARGYE_ATTR_CPLUSPLUS >= 202002L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(msvc::no_unique_address)
 #    define ATTR_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
-#  elif ((defined(_MSVC_LANG) && _MSVC_LANG >= 202002L) || __cplusplus >= 202002L) && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(no_unique_address) >= 201803L
+#  elif NEARGYE_ATTR_CPLUSPLUS >= 202002L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(no_unique_address) >= 201803L
 #    define ATTR_NO_UNIQUE_ADDRESS [[no_unique_address]]
 #  else
 #    define ATTR_NO_UNIQUE_ADDRESS
 #  endif
 #endif
 
-#if defined(NEARGYE_ATTR_HAS_CPP_ATTRIBUTE_DEFINED)
-#  undef NEARGYE_ATTR_HAS_CPP_ATTRIBUTE
-#  undef NEARGYE_ATTR_HAS_CPP_ATTRIBUTE_DEFINED
-#endif
-
-#if defined(NEARGYE_ATTR_HAS_BUILTIN_DEFINED)
-#  undef NEARGYE_ATTR_HAS_BUILTIN
-#  undef NEARGYE_ATTR_HAS_BUILTIN_DEFINED
-#endif
-
+#undef NEARGYE_ATTR_HAS_CPP_ATTRIBUTE
+#undef NEARGYE_ATTR_HAS_BUILTIN
+#undef NEARGYE_ATTR_HAS_ATTRIBUTE
 #undef NEARGYE_ATTR_CPLUSPLUS
 
 #endif // NEARGYE_NSTD_ATTRIBUTES_HPP

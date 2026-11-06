@@ -10,6 +10,8 @@ static void state_saver_throwing_catch_handler();
 static void state_saver_catch_handler() noexcept;
 #  define STATE_SAVER_SUPPRESS_THROW_RESTORE
 #  define STATE_SAVER_CATCH_HANDLER state_saver_catch_handler();
+#elif defined(STATE_SAVER_TEST_NO_EXCEPTIONS)
+#  define STATE_SAVER_SUPPRESS_THROW_RESTORE
 #elif defined(STATE_SAVER_TEST_NO_THROW_RESTORE)
 #  define STATE_SAVER_NO_THROW_RESTORE
 #elif defined(STATE_SAVER_TEST_NO_THROW_CONSTRUCTIBLE)
@@ -26,7 +28,34 @@ static void state_saver_catch_handler() noexcept;
 
 #include <state_saver.hpp>
 
-#if defined(STATE_SAVER_TEST_TERMINATE_RESTORE) || defined(STATE_SAVER_TEST_THROWING_HANDLER)
+#if defined(STATE_SAVER_TEST_NO_EXCEPTIONS)
+
+int main() {
+  int value = 1;
+  {
+    SAVER_EXIT(value);
+    value = 2;
+  }
+  if (value != 1) {
+    return 1;
+  }
+  {
+    nstd::saver_exit<int> guard{value};
+    value = 3;
+    guard.restore();
+    if (value != 1) {
+      return 2;
+    }
+    guard.dismiss();
+    value = 4;
+  }
+  WITH_SAVER_SUCCESS(value) {
+    value = 5;
+  }
+  return value == 4 ? 0 : 3;
+}
+
+#elif defined(STATE_SAVER_TEST_TERMINATE_RESTORE) || defined(STATE_SAVER_TEST_THROWING_HANDLER)
 
 #include <cstdlib>
 #include <exception>
@@ -100,7 +129,6 @@ int main() {
 
 #else
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
 #include <stdexcept>

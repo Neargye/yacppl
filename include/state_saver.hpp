@@ -53,7 +53,7 @@
 // STATE_SAVER_MAY_THROW_RESTORE allows restore to throw exceptions.
 // STATE_SAVER_NO_THROW_RESTORE requires noexcept restore.
 // STATE_SAVER_SUPPRESS_THROW_RESTORE suppresses exceptions thrown during restore.
-// STATE_SAVER_CATCH_HANDLER handles suppressed restore exceptions and must not throw.
+// STATE_SAVER_CATCH_HANDLER handles suppressed restore exceptions and must not throw. Ignored without STATE_SAVER_SUPPRESS_THROW_RESTORE.
 
 // Assignment settings:
 // STATE_SAVER_FORCE_MOVE_ASSIGNABLE uses rvalue assignment on scope exit.
@@ -62,11 +62,30 @@
 #include <exception>
 #include <type_traits>
 
-#if !defined(_MSC_VER) && __cplusplus < 201703L && defined(__GXX_ABI_VERSION) && (defined(__clang__) || defined(__GNUC__))
+// Some standard libraries provide the C++17 function in earlier language modes.
+#if defined(__cpp_lib_uncaught_exceptions) || (defined(_MSC_VER) && _MSC_VER >= 1900) || __cplusplus >= 201703L
+#  define NEARGYE_STATE_SAVER_STD_UNCAUGHT_EXCEPTIONS
+#elif defined(__GXX_ABI_VERSION) && (defined(__clang__) || defined(__GNUC__))
+#  define NEARGYE_STATE_SAVER_CXXABI_UNCAUGHT_EXCEPTIONS
+#else
+#  error state_saver requires std::uncaught_exceptions() or a GCC-compatible Itanium C++ ABI.
+#endif
+
+#if defined(NEARGYE_STATE_SAVER_CXXABI_UNCAUGHT_EXCEPTIONS)
+#  include <cxxabi.h>
+// Clang reports __GNUC__ 4.2, so it also takes this branch and declares __cxa_get_globals.
+#  if !defined(__FreeBSD__) && (defined(_LIBCPPABI_VERSION) || defined(__OpenBSD__) || \
+      (defined(__GNUC__) && (__GNUC__ * 100 + __GNUC_MINOR__) < 407) || \
+      (defined(__QNXNTO__) && !defined(__GLIBCXX__) && !defined(__GLIBCPP__)))
 namespace __cxxabiv1 {
 struct __cxa_eh_globals;
+#    if defined(__OpenBSD__)
+extern "C" __cxa_eh_globals* __cxa_get_globals();
+#    else
 extern "C" __cxa_eh_globals* __cxa_get_globals() noexcept;
+#    endif
 } // namespace __cxxabiv1
+#  endif
 #endif
 
 #if !defined(STATE_SAVER_MAY_THROW_RESTORE) && !defined(STATE_SAVER_NO_THROW_RESTORE) && !defined(STATE_SAVER_SUPPRESS_THROW_RESTORE)
@@ -87,7 +106,8 @@ namespace nstd {
 
 namespace detail {
 
-#if defined(STATE_SAVER_SUPPRESS_THROW_RESTORE) && (defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND))
+// Clang can define __EXCEPTIONS even with -fno-cxx-exceptions, so do not use it here.
+#if defined(STATE_SAVER_SUPPRESS_THROW_RESTORE) && (defined(__cpp_exceptions) || defined(_CPPUNWIND))
 #  define NEARGYE_STATE_SAVER_NOEXCEPT(...) noexcept
 #  define NEARGYE_STATE_SAVER_TRY           try {
 #  define NEARGYE_STATE_SAVER_CATCH         } catch (...) { STATE_SAVER_CATCH_HANDLER }
@@ -97,16 +117,15 @@ namespace detail {
 #  define NEARGYE_STATE_SAVER_CATCH
 #endif
 
-#if (defined(_MSC_VER) && _MSC_VER >= 1900) || __cplusplus >= 201703L
+#if defined(NEARGYE_STATE_SAVER_STD_UNCAUGHT_EXCEPTIONS)
 inline int uncaught_exceptions() noexcept {
   return std::uncaught_exceptions();
 }
-#elif defined(__GXX_ABI_VERSION) && (defined(__clang__) || defined(__GNUC__))
+#elif defined(NEARGYE_STATE_SAVER_CXXABI_UNCAUGHT_EXCEPTIONS)
 inline int uncaught_exceptions() noexcept {
+  // Itanium C++ ABI __cxa_eh_globals layout: { __cxa_exception* caughtExceptions; unsigned int uncaughtExceptions; }.
   return static_cast<int>(*reinterpret_cast<const unsigned int*>(reinterpret_cast<const char*>(::__cxxabiv1::__cxa_get_globals()) + sizeof(void*)));
 }
-#else
-#  error state_saver requires std::uncaught_exceptions() or a GCC-compatible Itanium C++ ABI.
 #endif
 
 class on_exit_policy {
@@ -175,7 +194,7 @@ class state_saver {
 
   static_assert(!std::is_const<T>::value,
                 "state_saver requires not const type.");
-  static_assert(!std::is_rvalue_reference<U>::value && (std::is_lvalue_reference<U>::value || std::is_same<T, U>::value),
+  static_assert(!std::is_rvalue_reference<U>::value,
                 "state_saver requires lvalue type.");
   static_assert(!std::is_array<T>::value,
                 "state_saver requires not array type.");
@@ -237,9 +256,15 @@ class state_saver {
   }
 };
 
+// Guard macros receive named lvalues even when the variable is declared U&&.
+template <typename U>
+using state_saver_lvalue_t = typename std::conditional<std::is_rvalue_reference<U>::value, typename std::remove_reference<U>::type&, U>::type;
+
 #undef NEARGYE_STATE_SAVER_NOEXCEPT
 #undef NEARGYE_STATE_SAVER_TRY
 #undef NEARGYE_STATE_SAVER_CATCH
+#undef NEARGYE_STATE_SAVER_STD_UNCAUGHT_EXCEPTIONS
+#undef NEARGYE_STATE_SAVER_CXXABI_UNCAUGHT_EXCEPTIONS
 
 } // namespace nstd::detail
 
@@ -274,60 +299,61 @@ saver_success(U&) -> saver_success<U>;
 
 } // namespace nstd
 
-// NEARGYE_STATE_SAVER_MAYBE_UNUSED suppresses compiler warnings on unused entities, if any.
-#if !defined(NEARGYE_STATE_SAVER_MAYBE_UNUSED)
-#  if defined(__clang__)
-#    if (__clang_major__ * 10 + __clang_minor__) >= 39 && __cplusplus >= 201703L
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED [[maybe_unused]]
-#    else
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED __attribute__((__unused__))
-#    endif
-#  elif defined(__GNUC__)
-#    if __GNUC__ >= 7 && __cplusplus >= 201703L
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED [[maybe_unused]]
-#    else
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED __attribute__((__unused__))
-#    endif
-#  elif defined(_MSC_VER)
-#    if _MSC_VER >= 1911 && defined(_MSVC_LANG) && _MSVC_LANG >= 201703L
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED [[maybe_unused]]
-#    else
-#      define NEARGYE_STATE_SAVER_MAYBE_UNUSED __pragma(warning(suppress : 4100 4101 4189))
-#    endif
+// MSVC accepts [[maybe_unused]] only from C++17 (C5051 on v142 in C++14).
+#if defined(__clang__) || defined(__GNUC__)
+#  if __cplusplus >= 201703L
+#    define NEARGYE_STATE_SAVER_MAYBE_UNUSED [[maybe_unused]]
 #  else
-#    define NEARGYE_STATE_SAVER_MAYBE_UNUSED
+#    define NEARGYE_STATE_SAVER_MAYBE_UNUSED __attribute__((__unused__))
+#  endif
+#elif defined(_MSC_VER) && _MSVC_LANG >= 201703L
+#  define NEARGYE_STATE_SAVER_MAYBE_UNUSED [[maybe_unused]]
+#else
+#  define NEARGYE_STATE_SAVER_MAYBE_UNUSED
+#endif
+
+#define NEARGYE_STATE_SAVER_STR_CONCAT_(s1, s2) s1##s2
+#define NEARGYE_STATE_SAVER_STR_CONCAT(s1, s2)  NEARGYE_STATE_SAVER_STR_CONCAT_(s1, s2)
+
+// Clang 22+ reports __COUNTER__ as a C2y extension under -pedantic.
+// The suppression covers direct use; a guard inside another macro's arguments is expanded before the pragma applies.
+#if defined(__clang__) && defined(__has_warning)
+#  if __has_warning("-Wcounter-extension")
+#    define NEARGYE_STATE_SAVER_COUNTER_BEGIN _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wcounter-extension\"")
+#    define NEARGYE_STATE_SAVER_COUNTER_END   _Pragma("clang diagnostic pop")
+#  elif __has_warning("-Wc2y-extensions")
+#    define NEARGYE_STATE_SAVER_COUNTER_BEGIN _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wc2y-extensions\"")
+#    define NEARGYE_STATE_SAVER_COUNTER_END   _Pragma("clang diagnostic pop")
 #  endif
 #endif
-
-#if !defined(NEARGYE_STATE_SAVER_STR_CONCAT)
-#  define NEARGYE_STATE_SAVER_STR_CONCAT_(s1, s2) s1##s2
-#  define NEARGYE_STATE_SAVER_STR_CONCAT(s1, s2)  NEARGYE_STATE_SAVER_STR_CONCAT_(s1, s2)
+#if !defined(NEARGYE_STATE_SAVER_COUNTER_BEGIN)
+#  define NEARGYE_STATE_SAVER_COUNTER_BEGIN
+#  define NEARGYE_STATE_SAVER_COUNTER_END
 #endif
 
-#if !defined(NEARGYE_STATE_SAVER_COUNTER)
-#  if defined(__COUNTER__)
-#    define NEARGYE_STATE_SAVER_COUNTER __COUNTER__
-#  elif defined(__LINE__)
-#    define NEARGYE_STATE_SAVER_COUNTER __LINE__
-#  endif
-#endif
-
-#define NEARGYE_STATE_SAVER_WITH_(s, x, g, i) for (bool i = true; i; i = false) for (NEARGYE_STATE_SAVER_MAYBE_UNUSED s g{x}; i; i = false)
-#define NEARGYE_STATE_SAVER_WITH(s, x)        NEARGYE_STATE_SAVER_WITH_(s, x, NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_OBJECT_, NEARGYE_STATE_SAVER_COUNTER), NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_FLAG_, NEARGYE_STATE_SAVER_COUNTER))
+// Both loops share one flag and run once, so break and continue stay inside this block.
+#define NEARGYE_STATE_SAVER_WITH_(s, x, g, i) for (bool i = true; i; i = false) for (s g{x}; i; i = false)
+#define NEARGYE_STATE_SAVER_WITH(s, x)        NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_WITH_(s, x, NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_OBJECT_, NEARGYE_STATE_SAVER_COUNTER), NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_FLAG_, NEARGYE_STATE_SAVER_COUNTER)) NEARGYE_STATE_SAVER_COUNTER_END
 
 // SAVER_EXIT saves the original variable value and restores on scope exit.
-#define MAKE_SAVER_EXIT(name, x) ::nstd::saver_exit<decltype(x)> name{x}
-#define SAVER_EXIT(x)            NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_EXIT(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_EXIT_, NEARGYE_STATE_SAVER_COUNTER), x)
-#define WITH_SAVER_EXIT(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_exit<decltype(x)>, x)
+#define MAKE_SAVER_EXIT(name, x) ::nstd::saver_exit<::nstd::detail::state_saver_lvalue_t<decltype(x)>> name{x}
+#define SAVER_EXIT(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_EXIT(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_EXIT_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
+#define WITH_SAVER_EXIT(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_exit<::nstd::detail::state_saver_lvalue_t<decltype(x)>>, x)
 
 // SAVER_FAIL saves the original variable value and restores on scope exit when a new exception is being unwound.
-#define MAKE_SAVER_FAIL(name, x) ::nstd::saver_fail<decltype(x)> name{x}
-#define SAVER_FAIL(x)            NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_FAIL(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_FAIL_, NEARGYE_STATE_SAVER_COUNTER), x)
-#define WITH_SAVER_FAIL(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_fail<decltype(x)>, x)
+#define MAKE_SAVER_FAIL(name, x) ::nstd::saver_fail<::nstd::detail::state_saver_lvalue_t<decltype(x)>> name{x}
+#define SAVER_FAIL(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_FAIL(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_FAIL_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
+#define WITH_SAVER_FAIL(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_fail<::nstd::detail::state_saver_lvalue_t<decltype(x)>>, x)
 
 // SAVER_SUCCESS saves the original variable value and restores on scope exit when no new exception is being unwound.
-#define MAKE_SAVER_SUCCESS(name, x) ::nstd::saver_success<decltype(x)> name{x}
-#define SAVER_SUCCESS(x)            NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_SUCCESS(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_SUCCESS_, NEARGYE_STATE_SAVER_COUNTER), x)
-#define WITH_SAVER_SUCCESS(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_success<decltype(x)>, x)
+#define MAKE_SAVER_SUCCESS(name, x) ::nstd::saver_success<::nstd::detail::state_saver_lvalue_t<decltype(x)>> name{x}
+#define SAVER_SUCCESS(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_SUCCESS(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_SUCCESS_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
+#define WITH_SAVER_SUCCESS(x)       NEARGYE_STATE_SAVER_WITH(::nstd::saver_success<::nstd::detail::state_saver_lvalue_t<decltype(x)>>, x)
+
+// Must stay last: system_header marks the rest of the file, so Clang 23+ skips __COUNTER__ warnings from this macro, even inside other macros' arguments.
+#if defined(__clang__) && __clang_major__ >= 23 && __INCLUDE_LEVEL__ > 0
+#  pragma clang system_header
+#endif
+#define NEARGYE_STATE_SAVER_COUNTER __COUNTER__
 
 #endif // NEARGYE_NSTD_STATE_SAVER_HPP

@@ -12,7 +12,45 @@
 #  include <cxxabi.h>
 #endif
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#if defined(__clang__) && defined(__has_warning)
+#  if __has_warning("-Wcounter-extension")
+#    define STATE_SAVER_TEST_COUNTER_BEGIN _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wcounter-extension\"")
+#    define STATE_SAVER_TEST_COUNTER_END _Pragma("clang diagnostic pop")
+#  elif __has_warning("-Wc2y-extensions")
+#    define STATE_SAVER_TEST_COUNTER_BEGIN _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wc2y-extensions\"")
+#    define STATE_SAVER_TEST_COUNTER_END _Pragma("clang diagnostic pop")
+#  endif
+#endif
+#ifndef STATE_SAVER_TEST_COUNTER_BEGIN
+#  define STATE_SAVER_TEST_COUNTER_BEGIN
+#  define STATE_SAVER_TEST_COUNTER_END
+#endif
+
+// Two wrapper levels exercise argument pre-expansion before the guard's own pragmas.
+#define STATE_SAVER_TEST_WRAP(...) __VA_ARGS__
+#define STATE_SAVER_TEST_NESTED(...) STATE_SAVER_TEST_WRAP(__VA_ARGS__)
+
+#if defined(TEST_COUNTER_CASE)
+void check_counter_diagnostics() {
+  int value = 1;
+  { SAVER_EXIT(value); value = 2; SAVER_EXIT(value); value = 3; }
+#if TEST_COUNTER_CASE == 1
+  // The header's direct-expansion suppression must not escape the guard.
+  static_cast<void>(__COUNTER__);
+#endif
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  { STATE_SAVER_TEST_NESTED(SAVER_EXIT(value); value = 2; SAVER_EXIT(value); value = 3;) }
+  STATE_SAVER_TEST_COUNTER_END
+#if TEST_COUNTER_CASE == 2
+  // The caller-side suppression must also restore the diagnostic.
+  static_cast<void>(__COUNTER__);
+#elif TEST_COUNTER_CASE == 3
+  // Without caller suppression, nested guards compile only where the header's system_header block applies (Clang 23+).
+  { STATE_SAVER_TEST_NESTED(SAVER_EXIT(value); value = 2; SAVER_EXIT(value); value = 3;) }
+#endif
+}
+#else
+
 #include <doctest.h>
 
 #include <initializer_list>
@@ -291,11 +329,13 @@ TEST_CASE("state_saver local macros select the requested exit policy") {
   }
   CHECK(value == original_value);
 
+  STATE_SAVER_TEST_COUNTER_BEGIN
   CHECK_THROWS([&]() {
     SAVER_FAIL(value);
     value = changed_value;
     throw std::runtime_error{"error"};
   }());
+  STATE_SAVER_TEST_COUNTER_END
   CHECK(value == original_value);
 
   {
@@ -319,12 +359,14 @@ TEST_CASE("state_saver block macros select the requested exit policy") {
   CHECK(value == changed_value);
 
   value = original_value;
+  STATE_SAVER_TEST_COUNTER_BEGIN
   CHECK_THROWS([&]() {
     WITH_SAVER_FAIL(value) {
       value = changed_value;
       throw std::runtime_error{"error"};
     }
   }());
+  STATE_SAVER_TEST_COUNTER_END
   CHECK(value == original_value);
 
   WITH_SAVER_SUCCESS(value) {
@@ -332,13 +374,60 @@ TEST_CASE("state_saver block macros select the requested exit policy") {
   }
   CHECK(value == original_value);
 
+  STATE_SAVER_TEST_COUNTER_BEGIN
   CHECK_THROWS([&]() {
     WITH_SAVER_SUCCESS(value) {
       value = changed_value;
       throw std::runtime_error{"error"};
     }
   }());
+  STATE_SAVER_TEST_COUNTER_END
   CHECK(value == changed_value);
+}
+
+namespace {
+
+void exit_guard_on_rvalue_reference(int&& value) {
+  SAVER_EXIT(value);
+  value = changed_value;
+}
+
+void fail_guard_on_rvalue_reference(int&& value) {
+  MAKE_SAVER_FAIL(guard, value);
+  value = changed_value;
+  throw std::runtime_error{"error"};
+}
+
+template <typename T>
+void success_guard_on_forwarding_reference(T&& value) {
+  WITH_SAVER_SUCCESS(value) {
+    value = changed_value;
+  }
+}
+
+} // namespace
+
+TEST_CASE("state_saver macros accept variables of rvalue reference type") {
+  int value = original_value;
+
+  exit_guard_on_rvalue_reference(std::move(value));
+  CHECK(value == original_value);
+
+  CHECK_THROWS(fail_guard_on_rvalue_reference(std::move(value)));
+  CHECK(value == original_value);
+
+  success_guard_on_forwarding_reference(std::move(value));
+  CHECK(value == original_value);
+
+  success_guard_on_forwarding_reference(value);
+  CHECK(value == original_value);
+
+  int&& reference = std::move(value);
+  {
+    SAVER_EXIT(reference);
+    reference = changed_value;
+  }
+  CHECK(value == original_value);
 }
 
 TEST_CASE("dismiss disables automatic restore") {
@@ -542,3 +631,73 @@ TEST_CASE("guards created during unwinding detect only newer exceptions") {
   CHECK(nested_fail == original_value);
   CHECK(nested_success == changed_value);
 }
+
+TEST_CASE("anonymous guards on one line preserve reverse restoration order") {
+  int value = original_value;
+  {
+    SAVER_EXIT(value); value = 2; SAVER_EXIT(value); value = 3;
+  }
+  CHECK(value == original_value);
+  {
+    SAVER_SUCCESS(value); value = 2; SAVER_SUCCESS(value); value = 3;
+  }
+  CHECK(value == original_value);
+  try {
+    SAVER_FAIL(value); value = 2; SAVER_FAIL(value); value = 3;
+    throw 1;
+  } catch (int) {}
+  CHECK(value == original_value);
+}
+
+TEST_CASE("nested macro arguments preserve same-line guards with caller suppression") {
+  int value = original_value;
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  {
+    STATE_SAVER_TEST_NESTED(SAVER_EXIT(value); value = 2; SAVER_EXIT(value); value = 3;)
+  }
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  {
+    STATE_SAVER_TEST_NESTED(SAVER_SUCCESS(value); value = 2; SAVER_SUCCESS(value); value = 3;)
+  }
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  CHECK_THROWS_AS(STATE_SAVER_TEST_NESTED([&]() {
+    SAVER_FAIL(value); value = 2; SAVER_FAIL(value); value = 3;
+    throw 1;
+  }()), int);
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+
+  // Explicit names need no counter suppression, even in nested macro arguments.
+  {
+    STATE_SAVER_TEST_NESTED(MAKE_SAVER_EXIT(first, value); value = 2; MAKE_SAVER_EXIT(second, value); value = 3;)
+  }
+  CHECK(value == original_value);
+}
+
+TEST_CASE("nested block guards preserve restoration with caller suppression") {
+  int value = original_value;
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  STATE_SAVER_TEST_NESTED(WITH_SAVER_EXIT(value) { value = 2; WITH_SAVER_EXIT(value) { value = 3; } })
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  STATE_SAVER_TEST_NESTED(WITH_SAVER_SUCCESS(value) { value = 2; WITH_SAVER_SUCCESS(value) { value = 3; } })
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+
+  STATE_SAVER_TEST_COUNTER_BEGIN
+  CHECK_THROWS_AS(STATE_SAVER_TEST_NESTED([&]() {
+    WITH_SAVER_FAIL(value) { value = 2; WITH_SAVER_FAIL(value) { value = 3; throw 1; } }
+  }()), int);
+  STATE_SAVER_TEST_COUNTER_END
+  CHECK(value == original_value);
+}
+
+#endif // TEST_COUNTER_CASE

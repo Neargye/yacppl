@@ -53,7 +53,7 @@ constexpr bool is_valid_byte_shift(I shift) noexcept {
       return false;
     }
   }
-  return static_cast<unsigned long long>(shift) < static_cast<unsigned long long>(std::numeric_limits<unsigned int>::digits);
+  return shift < static_cast<I>(std::numeric_limits<unsigned int>::digits);
 }
 
 template <typename T>
@@ -89,7 +89,7 @@ template <typename I>
 }
 
 template <typename I = unsigned char>
-[[nodiscard]] constexpr auto to_integer(byte b) noexcept -> std::enable_if_t<std::is_integral_v<I>, I> {
+[[nodiscard]] constexpr auto to_integer(byte b) noexcept -> std::enable_if_t<std::is_integral_v<I>, std::remove_cv_t<I>> {
   return static_cast<I>(b);
 }
 
@@ -163,7 +163,8 @@ auto to_bytes(byte* dst, const T (&src)[N]) noexcept -> detail::enable_if_byte_s
 template <typename T>
 [[nodiscard]] auto from_bytes(const byte* src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_byte_return_t<T> {
   assert(src != nullptr && "nstd::from_bytes requires src is not null");
-  T dst{};
+  // Value-initialize as checked by std::is_default_constructible_v; T{} can reject explicit default constructors of members.
+  T dst = T();
   if (src != nullptr) {
     static_cast<void>(std::memcpy(static_cast<void*>(std::addressof(dst)), src, sizeof(T)));
   }

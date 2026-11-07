@@ -6,7 +6,6 @@
 
 #include "representation_test_types.hpp"
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
 #include <array>
@@ -106,6 +105,15 @@ struct explicit_throwing_return_payload {
   explicit explicit_throwing_return_payload(U&& other) noexcept(false) : value{other.value} {}
 };
 
+struct explicit_default_member {
+  explicit explicit_default_member() = default;
+};
+
+struct explicit_default_member_payload {
+  explicit_default_member member;
+  std::uint32_t value;
+};
+
 enum class payload_kind : std::uint16_t {
   data = 7
 };
@@ -175,6 +183,8 @@ static_assert(!std::is_nothrow_constructible<explicit_throwing_return_payload, e
 static_assert(std::is_convertible<explicit_throwing_return_payload&&, explicit_throwing_return_payload>::value, "implicit return construction must remain available through the copy constructor.");
 static_assert(can_from_bytes<explicit_throwing_return_payload>::value, "from_bytes<T> should accept an implicitly returnable type.");
 static_assert(noexcept(nstd::from_bytes<explicit_throwing_return_payload>(std::declval<const nstd::byte*>())), "from_bytes<T> must avoid the non-trivial rvalue constructor.");
+static_assert(std::is_default_constructible<explicit_default_member_payload>::value, "explicit_default_member_payload must be default constructible.");
+static_assert(can_from_bytes<explicit_default_member_payload>::value, "from_bytes<T> should accept a member with an explicit default constructor.");
 static_assert(!can_to_bytes<volatile std::uint32_t>::value, "to_bytes must reject volatile sources that memcpy cannot access.");
 static_assert(!can_from_bytes<const std::uint32_t>::value, "from_bytes<T> must reject const destinations.");
 static_assert(!can_from_bytes<volatile std::uint32_t>::value, "from_bytes<T> must reject volatile destinations.");
@@ -190,6 +200,20 @@ static_assert(!nstd::detail::is_valid_byte_shift(std::numeric_limits<unsigned in
 static_assert(nstd::detail::is_valid_byte_shift(static_cast<unsigned int>(std::numeric_limits<unsigned int>::digits - 1)), "the highest valid unsigned shift must be accepted.");
 static_assert(!nstd::detail::is_valid_byte_shift(static_cast<unsigned int>(std::numeric_limits<unsigned int>::digits)), "an unsigned shift by the bit width must be rejected.");
 static_assert(!nstd::detail::is_valid_byte_shift((std::numeric_limits<unsigned long long>::max)()), "wide shift counts must not be truncated before validation.");
+#if defined(__SIZEOF_INT128__)
+// __int128 is integral only in GNU dialects (gnu++17 test target).
+__extension__ typedef __int128 int128_shift;
+__extension__ typedef unsigned __int128 uint128_shift;
+constexpr bool int128_shifts_are_validated = !std::is_integral_v<int128_shift> ||
+                                             (nstd::detail::is_valid_byte_shift(static_cast<int128_shift>(1)) &&
+                                              !nstd::detail::is_valid_byte_shift(static_cast<int128_shift>(-1)) &&
+                                              !nstd::detail::is_valid_byte_shift((static_cast<int128_shift>(1) << 64) + 1) &&
+                                              !nstd::detail::is_valid_byte_shift((static_cast<uint128_shift>(1) << 64) + 1) &&
+                                              nstd::detail::is_valid_byte_shift(static_cast<uint128_shift>(std::numeric_limits<unsigned int>::digits - 1)));
+static_assert(int128_shifts_are_validated, "wide extended-integer shift counts must not be truncated before validation.");
+#endif
+static_assert(std::is_same_v<decltype(&nstd::to_integer<const volatile int>), int (*)(nstd::byte) noexcept>,
+              "to_integer returns an unqualified integer value.");
 static_assert(nstd::to_integer(nstd::to_byte(0x7f)) == 0x7f, "integer conversion must round-trip byte values.");
 static_assert(nstd::to_integer(nstd::to_byte(0x0f) | nstd::to_byte(0xf0)) == 0xff, "byte bitwise or must work.");
 static_assert(nstd::to_integer(nstd::to_byte(0xf0) & nstd::to_byte(0x0f)) == 0x00, "byte bitwise and must work.");
@@ -323,6 +347,9 @@ TEST_CASE("byte conversion helpers round-trip trusted object representations") {
   explicit_throwing_return_payload explicit_return_source;
   explicit_return_source.value = 89;
   const auto explicit_return = round_trip<explicit_throwing_return_payload>(explicit_return_source);
+  explicit_default_member_payload explicit_default_source;
+  explicit_default_source.value = 90;
+  const auto explicit_default = round_trip<explicit_default_member_payload>(explicit_default_source);
 
   CHECK(integer == -123456789);
   CHECK(floating == -123.5);
@@ -332,6 +359,7 @@ TEST_CASE("byte conversion helpers round-trip trusted object representations") {
   CHECK(custom_default.value == 0);
   CHECK(throwing_return.value == 88);
   CHECK(explicit_return.value == 89);
+  CHECK(explicit_default.value == 90);
 
   nonreturnable_payload original;
   original.value = 77;

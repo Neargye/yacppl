@@ -4,9 +4,12 @@
 
 #include <utility.hpp>
 
+#if (__cplusplus >= 202002L || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)) && __has_include(<ranges>)
+#  include <ranges>
+#endif
+
 #include "representation_test_types.hpp"
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
 #include <array>
@@ -97,6 +100,15 @@ struct throwing_move_only_assignable {
 struct nothrow_move_assignable {
   nothrow_move_assignable& operator=(const nothrow_move_assignable&) = default;
   nothrow_move_assignable& operator=(nothrow_move_assignable&&) noexcept = default;
+};
+
+struct copy_constructible_move_assignable {
+  int value = 0;
+
+  explicit copy_constructible_move_assignable(int initial = 0) noexcept : value{initial} {}
+  copy_constructible_move_assignable(const copy_constructible_move_assignable&) noexcept = default;
+  copy_constructible_move_assignable& operator=(const copy_constructible_move_assignable&) = delete;
+  copy_constructible_move_assignable& operator=(copy_constructible_move_assignable&&) noexcept = default;
 };
 
 struct explicit_materializable {
@@ -387,6 +399,11 @@ TEST_CASE("move helpers preserve intended reference categories") {
   static_assert(can_forward_rvalue<int>::value, "forward<int> must accept an rvalue.");
   static_assert(!can_forward_rvalue<int&>::value, "forward<int&> must reject an rvalue through SFINAE.");
   static_assert(std::is_same<decltype(nstd::unforward(std::declval<const int&>())), int>::value, "scalar prvalues discard top-level const.");
+  static_assert(std::is_same<decltype(nstd::unforward(std::declval<const std::string&>())), std::string>::value, "unforward must return an unqualified class value.");
+  static_assert(std::is_same<decltype(nstd::unforward(std::declval<volatile int&>())), int>::value, "unforward must drop volatile from the materialized value.");
+  static_assert(!can_unforward<const std::unique_ptr<int>&>::value, "dropping result const must not allow copying a move-only source.");
+  static_assert(noexcept(nstd::unforward(std::declval<const copy_constructible_move_assignable&>())), "unforward must reflect nothrow copy construction.");
+  static_assert(!noexcept(nstd::unforward(std::declval<throwing_move_only>())), "unforward must reflect potentially throwing construction.");
   static_assert(can_unforward<explicit_materializable&>::value, "unforward must use direct construction.");
   static_assert(can_decay_copy<explicit_materializable&>::value, "decay_copy must use direct construction.");
   static_assert(!can_unforward<int (&)[2]>::value, "unforward must reject non-materializable arrays.");
@@ -417,6 +434,20 @@ TEST_CASE("move and materialization helpers work with standard library types") {
   CHECK(nstd::decay_copy(text) == "saved");
   CHECK(nstd::unforward(std::string{"temporary"}) == "temporary");
   CHECK(nstd::decay_copy(std::string{"temporary"}) == "temporary");
+
+  const std::string const_text = "constant";
+  std::string target;
+  target = nstd::unforward(const_text);
+  CHECK(target == const_text);
+
+  volatile int volatile_value = 3;
+  CHECK(nstd::unforward(volatile_value) == 3);
+
+  const copy_constructible_move_assignable source{7};
+  copy_constructible_move_assignable assigned_value;
+  assigned_value = nstd::unforward(source);
+  CHECK(assigned_value.value == 7);
+  CHECK(source.value == 7);
 
   auto owner = std::make_unique<int>(7);
   auto result = nstd::unforward(std::move(owner));
@@ -513,6 +544,85 @@ TEST_CASE("invoke_each invokes the same callable as an lvalue") {
   CHECK(second.calls == 1);
 }
 
+TEST_CASE("invoke_each and apply_each keep callback results alive through the last call") {
+  struct result {
+    int& alive;
+    ~result() { --alive; }
+  };
+
+  int alive = 0;
+  auto track = [&](int expected_alive) {
+    CHECK(alive == expected_alive);
+    ++alive;
+    return result{alive};
+  };
+
+  nstd::invoke_each(track, 0, 1, 2);
+  CHECK(alive == 0);
+  nstd::apply_each(track, std::make_tuple(0, 1, 2));
+  CHECK(alive == 0);
+}
+
+// More elements than Clang 16-20 allow in one fold expression (256).
+constexpr std::size_t large_pack_size = 300;
+
+struct index_sink {
+  std::size_t* next;
+  bool* ordered;
+
+  void operator()(std::size_t index) const noexcept {
+    *ordered = *ordered && index == *next;
+    ++*next;
+  }
+};
+
+struct throwing_index_sink {
+  void operator()(std::size_t) const {}
+};
+
+template <typename F, typename Indices, typename... Tail>
+struct large_invoke_each;
+
+template <typename F, std::size_t... I, typename... Tail>
+struct large_invoke_each<F, std::index_sequence<I...>, Tail...> {
+  static constexpr bool detected = is_detected<invoke_each_result_t, F, decltype(I)..., Tail...>::value;
+  static constexpr bool is_noexcept = noexcept(nstd::invoke_each(std::declval<F>(), std::declval<decltype(I)>()...));
+};
+
+template <std::size_t... I>
+void invoke_each_indices(index_sink sink, std::index_sequence<I...>) {
+  nstd::invoke_each(sink, I...);
+}
+
+TEST_CASE("invoke_each and apply_each accept packs larger than fold expression limits") {
+  using indices = std::make_index_sequence<large_pack_size>;
+  using index_array = std::array<std::size_t, large_pack_size>;
+
+  static_assert(large_invoke_each<index_sink, indices>::detected, "large invoke_each call must be detected.");
+  static_assert(!large_invoke_each<index_sink, indices, void*>::detected, "an invalid argument after the first 256 must be rejected through SFINAE.");
+  static_assert(large_invoke_each<index_sink, indices>::is_noexcept, "large invoke_each must be noexcept when every invocation is noexcept.");
+  static_assert(!large_invoke_each<throwing_index_sink, indices>::is_noexcept, "large invoke_each must reflect throwing invocation.");
+  static_assert(is_detected<apply_each_result_t, index_sink, index_array&>::value, "large apply_each call must be detected.");
+  static_assert(!is_detected<apply_each_result_t, incompatible_callable, index_array&>::value, "large invalid apply_each call must be rejected through SFINAE.");
+  static_assert(noexcept(nstd::apply_each(std::declval<index_sink>(), std::declval<index_array&>())), "large apply_each must be noexcept when every invocation is noexcept.");
+  static_assert(!noexcept(nstd::apply_each(std::declval<throwing_index_sink>(), std::declval<index_array&>())), "large apply_each must reflect throwing invocation.");
+
+  std::size_t next = 0;
+  bool ordered = true;
+  invoke_each_indices(index_sink{&next, &ordered}, indices{});
+  CHECK(next == large_pack_size);
+  CHECK(ordered);
+
+  index_array values{};
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    values[i] = i;
+  }
+  next = 0;
+  nstd::apply_each(index_sink{&next, &ordered}, values);
+  CHECK(next == large_pack_size);
+  CHECK(ordered);
+}
+
 TEST_CASE("apply_each supports tuple-like lvalues, const lvalues, and rvalues") {
   int sum = 0;
   auto empty = std::make_tuple();
@@ -541,6 +651,50 @@ TEST_CASE("apply_each supports tuple-like lvalues, const lvalues, and rvalues") 
   CHECK(first.calls == 1);
   CHECK(second.calls == 1);
 }
+
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+namespace {
+
+struct copy_error {};
+
+struct throwing_sentinel {
+  int* end = nullptr;
+  const bool* fail = nullptr;
+
+  throwing_sentinel() = default;
+  throwing_sentinel(int* last, const bool& fail_on_copy) : end{last}, fail{&fail_on_copy} {}
+  throwing_sentinel(const throwing_sentinel& other) : end{other.end}, fail{other.fail} {
+    if (fail && *fail) {
+      throw copy_error{};
+    }
+  }
+  throwing_sentinel& operator=(const throwing_sentinel&) = default;
+
+  friend bool operator==(int* it, const throwing_sentinel& sentinel) noexcept {
+    return it == sentinel.end;
+  }
+};
+
+} // namespace
+
+TEST_CASE("apply_each propagates exceptions from subrange element access") {
+  int values[2]{};
+  bool fail_on_copy = false;
+  auto range = std::ranges::subrange(values, throwing_sentinel{values + 2, fail_on_copy});
+  int calls = 0;
+  auto visit = [&](const auto&) noexcept { ++calls; };
+
+  CHECK_FALSE(range.empty());
+  static_assert(!noexcept(nstd::apply_each(visit, range)), "copying the sentinel can throw.");
+  nstd::apply_each(visit, range);
+  CHECK(calls == 2);
+
+  calls = 0;
+  fail_on_copy = true;
+  CHECK_THROWS_AS(nstd::apply_each(visit, range), copy_error);
+  CHECK(calls == 1);
+}
+#endif
 
 TEST_CASE("forward_like applies cv-ref qualifiers from the model type") {
   int value = 42;
@@ -648,8 +802,26 @@ TEST_CASE("constexpr_for iterates over the requested range") {
     });
     return value;
   }();
+  constexpr long long full_range_count = [] {
+    long long count = 0;
+    nstd::constexpr_for<(std::numeric_limits<int>::min)(),
+                        (std::numeric_limits<int>::max)(),
+                        (std::numeric_limits<int>::max)()>([&count](auto) {
+      ++count;
+    });
+    return count;
+  }();
+  constexpr int large_sum = [] {
+    int value = 0;
+    nstd::constexpr_for<0, 2000, 1>([&value](auto index) {
+      value += index;
+    });
+    return value;
+  }();
 
   static_assert(negative_sum == -3, "constexpr_for must support negative starts.");
+  static_assert(full_range_count == 3, "constexpr_for must count ranges wider than the signed parameter type.");
+  static_assert(large_sum == 1999000, "constexpr_for must not be limited by template recursion depth.");
   static_assert(overflow_safe_count == 1, "constexpr_for must stop without overflowing Start + Inc.");
   static_assert(narrow_sum == 6, "constexpr_for must preserve narrow integral parameter types.");
   static_assert(can_constexpr_for<0, 1, 1, only_zero_callable>::value, "callable valid for every iteration must be accepted.");
@@ -675,7 +847,80 @@ TEST_CASE("constexpr_for iterates over the requested range") {
   CHECK(narrow_sum == 6);
 }
 
-TEST_CASE("constexpr_for recursion ignores unrelated ADL overloads") {
+TEST_CASE("constexpr_for preserves extreme index values and order") {
+  constexpr auto crossing = [] {
+    std::array<signed char, 4> values{};
+    int count = 0;
+    nstd::constexpr_for<static_cast<signed char>(-100),
+                        static_cast<signed char>(100),
+                        static_cast<signed char>(50)>([&](auto index) {
+      values[count++] = index;
+    });
+    return std::make_pair(values, count);
+  }();
+  static_assert(crossing.second == 4 && crossing.first[0] == -100 && crossing.first[1] == -50 &&
+                    crossing.first[2] == 0 && crossing.first[3] == 50,
+                "narrow signed indices must cross zero in order.");
+
+  constexpr auto signed_extreme = [] {
+    std::array<long long, 3> values{};
+    int count = 0;
+    nstd::constexpr_for<(std::numeric_limits<long long>::min)(),
+                        (std::numeric_limits<long long>::max)(),
+                        (std::numeric_limits<long long>::max)()>([&](auto index) {
+      values[count++] = index;
+    });
+    return std::make_pair(values, count);
+  }();
+  static_assert(signed_extreme.second == 3 && signed_extreme.first[0] == (std::numeric_limits<long long>::min)() &&
+                    signed_extreme.first[1] == -1 && signed_extreme.first[2] == (std::numeric_limits<long long>::max)() - 1,
+                "signed indices must be exact across the full range.");
+
+  constexpr auto unsigned_extreme = [] {
+    std::array<unsigned long long, 3> values{};
+    int count = 0;
+    nstd::constexpr_for<(std::numeric_limits<unsigned long long>::max)() - 5ull,
+                        (std::numeric_limits<unsigned long long>::max)(), 2ull>([&](auto index) {
+      values[count++] = index;
+    });
+    return std::make_pair(values, count);
+  }();
+  static_assert(unsigned_extreme.second == 3 && unsigned_extreme.first[0] == (std::numeric_limits<unsigned long long>::max)() - 5ull &&
+                    unsigned_extreme.first[1] == (std::numeric_limits<unsigned long long>::max)() - 3ull &&
+                    unsigned_extreme.first[2] == (std::numeric_limits<unsigned long long>::max)() - 1ull,
+                "unsigned indices must be exact near the maximum.");
+
+  CHECK(crossing.second == 4);
+  CHECK(signed_extreme.second == 3);
+  CHECK(unsigned_extreme.second == 3);
+}
+
+#if defined(__SIZEOF_INT128__) && !defined(__STRICT_ANSI__) && !defined(_MSC_VER)
+TEST_CASE("constexpr_for preserves GNU indices above 64 bits") {
+  __extension__ typedef __int128 signed_index;
+  __extension__ typedef unsigned __int128 unsigned_index;
+  constexpr signed_index signed_start = static_cast<signed_index>(1) << 64;
+  constexpr unsigned_index unsigned_start = static_cast<unsigned_index>(1) << 64;
+  constexpr bool exact = [] {
+    int signed_count = 0;
+    int unsigned_count = 0;
+    bool matches = true;
+    nstd::constexpr_for<signed_start, signed_start + 5, static_cast<signed_index>(2)>([&](auto index) {
+      matches = matches && index == signed_start + 2 * signed_count;
+      ++signed_count;
+    });
+    nstd::constexpr_for<unsigned_start, unsigned_start + 5, static_cast<unsigned_index>(2)>([&](auto index) {
+      matches = matches && index == unsigned_start + 2 * unsigned_count;
+      ++unsigned_count;
+    });
+    return matches && signed_count == 3 && unsigned_count == 3;
+  }();
+  static_assert(exact, "GNU extended indices must not be truncated to 64 bits.");
+  CHECK(exact);
+}
+#endif
+
+TEST_CASE("constexpr_for ignores unrelated ADL overloads") {
   constexpr int sum = [] {
     int value = 0;
     nstd::constexpr_for<0, 4, 1>(constexpr_for_adl_test::callback{value});
@@ -684,4 +929,22 @@ TEST_CASE("constexpr_for recursion ignores unrelated ADL overloads") {
 
   static_assert(sum == 6, "every iteration must use nstd::constexpr_for.");
   CHECK(sum == 6);
+}
+
+TEST_CASE("constexpr_for destroys callback results before the next iteration") {
+  struct result {
+    int* alive;
+    ~result() { --*alive; }
+  };
+  int alive = 0;
+  int peak = 0;
+  nstd::constexpr_for<0, 3, 1>([&](auto) {
+    ++alive;
+    if (alive > peak) {
+      peak = alive;
+    }
+    return result{&alive};
+  });
+  CHECK(peak == 1);
+  CHECK(alive == 0);
 }

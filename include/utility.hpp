@@ -30,9 +30,9 @@
 #ifndef NEARGYE_NSTD_UTILITY_HPP
 #define NEARGYE_NSTD_UTILITY_HPP
 
-#include <array>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <tuple>
@@ -43,20 +43,30 @@ namespace nstd {
 
 namespace detail {
 
-template <typename F, typename... Args>
-using enable_if_invocable_each_t = std::enable_if_t<(std::is_invocable_v<F&, Args> && ...)>;
+template <bool...>
+struct bool_pack {};
+
+// Pack expansions instead of fold expressions keep large packs below compiler nesting limits (256 operands on Clang 16-20).
+template <bool... B>
+inline constexpr bool all_of_v = std::is_same_v<bool_pack<true, B...>, bool_pack<B..., true>>;
 
 template <typename F, typename... Args>
-inline constexpr bool is_nothrow_invocable_each_v = (std::is_nothrow_invocable_v<F&, Args> && ...);
+using enable_if_invocable_each_t = std::enable_if_t<all_of_v<std::is_invocable_v<F&, Args>...>>;
+
+template <typename F, typename... Args>
+inline constexpr bool is_nothrow_invocable_each_v = all_of_v<std::is_nothrow_invocable_v<F&, Args>...>;
+
+// ADL also finds get overloads declared after this header, such as ranges::get.
+using std::get;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<(std::is_invocable_v<F&, decltype(std::get<I>(std::declval<Tuple>()))> && ...)>;
+auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<std::is_invocable_v<F&, decltype(get<I>(std::declval<Tuple>()))>...>>;
 
 template <typename, typename>
 auto test_applicable_each(...) -> std::false_type;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<(std::is_nothrow_invocable_v<F&, decltype(std::get<I>(std::declval<Tuple>()))> && ...)>;
+auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<noexcept(std::invoke(std::declval<F&>(), get<I>(std::declval<Tuple>())))...>>;
 
 template <typename, typename>
 auto test_nothrow_applicable_each(...) -> std::false_type;
@@ -77,7 +87,8 @@ struct apply_each_traits<F, Tuple, std::void_t<decltype(std::tuple_size<std::rem
 
 template <typename F, typename Tuple, std::size_t... I>
 constexpr void apply_each_impl(F&& f, Tuple&& t, std::index_sequence<I...>) noexcept(apply_each_traits<F, Tuple&&>::is_nothrow) {
-  (static_cast<void>(std::invoke(f, std::get<I>(std::forward<Tuple>(t)))), ...);
+  // A temporary list keeps callback results alive through the last call on MSVC as well.
+  static_cast<void>(std::initializer_list<bool>{(static_cast<void>(std::invoke(f, get<I>(std::forward<Tuple>(t)))), true)...});
 }
 
 template <typename From, typename To>
@@ -122,10 +133,22 @@ struct is_valid_constexpr_for_range : std::false_type {};
 template <auto Start, auto End, auto Inc>
 struct is_valid_constexpr_for_range<Start, End, Inc, true> : std::bool_constant<(Inc > 0)> {};
 
-template <typename T>
-constexpr bool can_increment_constexpr_for(T value, T increment) noexcept {
-  return value <= (std::numeric_limits<T>::max)() - increment;
+// Number of iterations, computed in the unsigned type so that no intermediate value overflows.
+template <auto Start, auto End, auto Inc, typename U = std::make_unsigned_t<decltype(Start)>>
+constexpr U constexpr_for_size() noexcept {
+  if constexpr (Start < End) {
+    const auto distance = static_cast<U>(static_cast<U>(End) - static_cast<U>(Start));
+    return static_cast<U>(static_cast<U>(distance - 1U) / static_cast<U>(Inc) + 1U);
+  } else {
+    return 0;
+  }
 }
+
+template <auto Start, auto Inc, typename U, U I>
+using constexpr_for_index_t = std::integral_constant<decltype(Start), static_cast<decltype(Start)>(static_cast<U>(static_cast<U>(Start) + static_cast<U>(I * static_cast<U>(Inc))))>;
+
+template <auto Start, auto End, auto Inc>
+using constexpr_for_indices_t = std::make_integer_sequence<std::make_unsigned_t<decltype(Start)>, constexpr_for_size<Start, End, Inc>()>;
 
 template <typename F, typename I, typename = void>
 struct is_constexpr_for_callable : std::false_type {};
@@ -133,25 +156,30 @@ struct is_constexpr_for_callable : std::false_type {};
 template <typename F, typename I>
 struct is_constexpr_for_callable<F, I, std::void_t<decltype(std::declval<F&>()(std::declval<I>()))>> : std::true_type {};
 
-template <auto Start, auto End, auto Inc, typename F, bool Done = !(Start < End), bool CanIncrement = can_increment_constexpr_for(Start, Inc)>
+template <auto Start, auto Inc, typename F, typename Indices>
 struct is_constexpr_for_invocable;
 
-template <auto Start, auto End, auto Inc, typename F, bool CanIncrement>
-struct is_constexpr_for_invocable<Start, End, Inc, F, true, CanIncrement> : std::true_type {};
-
-template <auto Start, auto End, auto Inc, typename F>
-struct is_constexpr_for_invocable<Start, End, Inc, F, false, false> : is_constexpr_for_callable<F, std::integral_constant<decltype(Start), Start>> {};
-
-template <auto Start, auto End, auto Inc, typename F>
-struct is_constexpr_for_invocable<Start, End, Inc, F, false, true>
-    : std::conjunction<is_constexpr_for_callable<F, std::integral_constant<decltype(Start), Start>>,
-                       is_constexpr_for_invocable<static_cast<decltype(Start)>(Start + Inc), End, Inc, F>> {};
+template <auto Start, auto Inc, typename F, typename U, U... I>
+struct is_constexpr_for_invocable<Start, Inc, F, std::integer_sequence<U, I...>>
+    : std::bool_constant<all_of_v<is_constexpr_for_callable<F, constexpr_for_index_t<Start, Inc, U, I>>::value...>> {};
 
 template <auto Start, auto End, auto Inc, typename F, bool = is_valid_constexpr_for_range<Start, End, Inc>::value>
 struct constexpr_for_traits : std::false_type {};
 
 template <auto Start, auto End, auto Inc, typename F>
-struct constexpr_for_traits<Start, End, Inc, F, true> : is_constexpr_for_invocable<Start, End, Inc, F> {};
+struct constexpr_for_traits<Start, End, Inc, F, true> : is_constexpr_for_invocable<Start, Inc, F, constexpr_for_indices_t<Start, End, Inc>> {};
+
+// A separate call per index ends each callback result's lifetime before the next call.
+template <typename I, typename F>
+constexpr void constexpr_for_call(F& f) {
+  static_cast<void>(f(I{}));
+}
+
+template <auto Start, auto Inc, typename F, typename U, U... I>
+constexpr void constexpr_for_impl(F& f, std::integer_sequence<U, I...>) {
+  const bool invoked[] = {true, (::nstd::detail::constexpr_for_call<constexpr_for_index_t<Start, Inc, U, I>>(f), true)...};
+  static_cast<void>(invoked);
+}
 
 template <typename T>
 using bit_cast_return_source_t = std::conditional_t<std::is_trivially_copy_constructible_v<T>, const T&, T&&>;
@@ -188,9 +216,9 @@ template <typename T, std::enable_if_t<!std::is_lvalue_reference_v<T>, int> = 0>
   return static_cast<T&&>(t);
 }
 
-template <typename T, std::enable_if_t<std::is_constructible_v<std::remove_reference_t<T>, T&&>, int> = 0>
-[[nodiscard]] constexpr auto unforward(T&& t) noexcept(std::is_nothrow_constructible_v<std::remove_reference_t<T>, T&&>) -> std::remove_reference_t<T> {
-  return std::remove_reference_t<T>(::nstd::forward<T>(t));
+template <typename T, std::enable_if_t<std::is_constructible_v<std::remove_cv_t<std::remove_reference_t<T>>, T&&>, int> = 0>
+[[nodiscard]] constexpr auto unforward(T&& t) noexcept(std::is_nothrow_constructible_v<std::remove_cv_t<std::remove_reference_t<T>>, T&&>) -> std::remove_cv_t<std::remove_reference_t<T>> {
+  return std::remove_cv_t<std::remove_reference_t<T>>(::nstd::forward<T>(t));
 }
 
 template <typename T, std::enable_if_t<std::is_constructible_v<std::decay_t<T>, T&&>, int> = 0>
@@ -207,7 +235,7 @@ template <typename To, typename From>
 
 template <typename F, typename... Args>
 constexpr auto invoke_each(F&& f, Args&&... args) noexcept(detail::is_nothrow_invocable_each_v<F, Args&&...>) -> detail::enable_if_invocable_each_t<F, Args&&...> {
-  (static_cast<void>(std::invoke(f, std::forward<Args>(args))), ...);
+  static_cast<void>(std::initializer_list<bool>{(static_cast<void>(std::invoke(f, std::forward<Args>(args))), true)...});
 }
 
 template <typename F, typename Tuple>
@@ -275,13 +303,7 @@ template <typename R, typename T, detail::require_integral_t<R> = 0, detail::req
 // https://artificial-mind.net/blog/2020/10/31/constexpr-for
 template <auto Start, auto End, auto Inc, typename F, std::enable_if_t<detail::constexpr_for_traits<Start, End, Inc, F>::value, int> = 0>
 constexpr void constexpr_for(F&& f) {
-  if constexpr (Start < End) {
-    static_cast<void>(f(std::integral_constant<decltype(Start), Start>{}));
-    if constexpr (detail::can_increment_constexpr_for(Start, Inc)) {
-      constexpr auto Next = static_cast<decltype(Start)>(Start + Inc);
-      ::nstd::constexpr_for<Next, End, Inc>(std::forward<F>(f));
-    }
-  }
+  detail::constexpr_for_impl<Start, Inc>(f, detail::constexpr_for_indices_t<Start, End, Inc>{});
 }
 
 } // namespace nstd

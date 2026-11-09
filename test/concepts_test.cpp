@@ -4,7 +4,6 @@
 
 #include <concepts.hpp>
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
 #include <string>
@@ -194,7 +193,6 @@ TEST_CASE("type category concepts accept and reject expected types") {
 }
 
 TEST_CASE("object capability concepts accept and reject expected types") {
-  static_assert(is_concept_well_formed<nstd::Trivial, int>::value, "int models Trivial.");
   static_assert(is_concept_well_formed<nstd::TriviallyCopyable, int>::value, "int models TriviallyCopyable.");
 
   static_assert(is_variadic_concept_well_formed<nstd::Constructible, int>::value, "int models Constructible<>.");

@@ -4,7 +4,6 @@
 
 #include <type_traits.hpp>
 
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
 #include <type_traits>
@@ -157,12 +156,9 @@ TEST_CASE("detection idiom reports valid and invalid expressions") {
 }
 
 TEST_CASE("custom removal traits remove all requested qualifiers") {
-  static_assert(std::is_same<nstd::identity_t<int>, int>::value, "identity_t must expose T.");
   static_assert(std::is_same<nstd::type_identity<int>::type, int>::value, "type_identity must expose T.");
   static_assert(std::is_same<nstd::type_identity_t<int>, int>::value, "type_identity_t must expose T.");
-  static_assert(std::is_same<nstd::remove_ptr_t<int*>, int>::value, "remove_ptr_t must remove one pointer.");
-  static_assert(std::is_same<nstd::remove_ref_t<int&>, int>::value, "remove_ref_t must remove one reference.");
-  static_assert(std::is_same<nstd::remove_cv_ref_t<const volatile int&>, int>::value, "remove_cv_ref_t must remove cv and reference.");
+  static_assert(std::is_same<nstd::remove_cvref<const volatile int&>::type, int>::value, "remove_cvref must remove cv and reference.");
   static_assert(std::is_same<nstd::remove_cvref_t<const volatile int&>, int>::value, "remove_cvref_t must remove cv and reference.");
   static_assert(std::is_same<nstd::remove_all_ptr_t<int***>, int>::value, "remove_all_ptr_t must remove all pointer levels.");
   static_assert(std::is_same<nstd::remove_all_ptr_t<int* const* volatile>, int>::value, "remove_all_ptr_t must remove cv-qualified pointer levels.");

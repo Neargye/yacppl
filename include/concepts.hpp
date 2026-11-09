@@ -40,6 +40,9 @@ namespace detail {
 template <typename T>
 struct is_null_pointer : std::is_same<typename std::remove_cv<T>::type, std::nullptr_t> {};
 
+template <typename T>
+using remove_ref_t = typename std::remove_reference<T>::type;
+
 } // namespace nstd::detail
 
 template <bool C, typename T = void>
@@ -49,7 +52,7 @@ template <typename T, bool C>
 using TypeConcept = EnableIf<C, T>;
 
 template <typename T>
-using RValue = TypeConcept<T, std::is_rvalue_reference<T&&>::value && !std::is_const<typename std::remove_reference<T>::type>::value>&&;
+using RValue = TypeConcept<T, std::is_rvalue_reference<T&&>::value && !std::is_const<detail::remove_ref_t<T>>::value>&&;
 
 template <typename T>
 using LValue = TypeConcept<T, std::is_lvalue_reference<T&&>::value>;
@@ -58,70 +61,67 @@ template <typename T>
 using Reference = TypeConcept<T, std::is_reference<T>::value>;
 
 template <typename T>
-using Const = TypeConcept<T, std::is_const<typename std::remove_reference<T>::type>::value>;
+using Const = TypeConcept<T, std::is_const<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using NotConst = TypeConcept<T, !std::is_const<typename std::remove_reference<T>::type>::value>;
+using NotConst = TypeConcept<T, !std::is_const<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Volatile = TypeConcept<T, std::is_volatile<typename std::remove_reference<T>::type>::value>;
+using Volatile = TypeConcept<T, std::is_volatile<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using NotVolatile = TypeConcept<T, !std::is_volatile<typename std::remove_reference<T>::type>::value>;
+using NotVolatile = TypeConcept<T, !std::is_volatile<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Void = TypeConcept<T, std::is_void<typename std::remove_reference<T>::type>::value>;
+using Void = TypeConcept<T, std::is_void<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using NullPointer = TypeConcept<T, detail::is_null_pointer<typename std::remove_reference<T>::type>::value>;
+using NullPointer = TypeConcept<T, detail::is_null_pointer<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Arithmetic = TypeConcept<T, std::is_arithmetic<typename std::remove_reference<T>::type>::value>;
+using Arithmetic = TypeConcept<T, std::is_arithmetic<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Integral = TypeConcept<T, std::is_integral<typename std::remove_reference<T>::type>::value>;
+using Integral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using SignedIntegral = TypeConcept<T, std::is_integral<typename std::remove_reference<T>::type>::value && std::is_signed<typename std::remove_reference<T>::type>::value>;
+using SignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_signed<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using UnsignedIntegral = TypeConcept<T, std::is_integral<typename std::remove_reference<T>::type>::value && std::is_unsigned<typename std::remove_reference<T>::type>::value>;
+using UnsignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_unsigned<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using FloatingPoint = TypeConcept<T, std::is_floating_point<typename std::remove_reference<T>::type>::value>;
+using FloatingPoint = TypeConcept<T, std::is_floating_point<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Enum = TypeConcept<T, std::is_enum<typename std::remove_reference<T>::type>::value>;
+using Enum = TypeConcept<T, std::is_enum<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Pointer = TypeConcept<T, std::is_pointer<typename std::remove_reference<T>::type>::value>;
+using Pointer = TypeConcept<T, std::is_pointer<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using MemberPointer = TypeConcept<T, std::is_member_pointer<typename std::remove_reference<T>::type>::value>;
+using MemberPointer = TypeConcept<T, std::is_member_pointer<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Array = TypeConcept<T, std::is_array<typename std::remove_reference<T>::type>::value>;
+using Array = TypeConcept<T, std::is_array<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Function = TypeConcept<T, std::is_function<typename std::remove_reference<T>::type>::value>;
+using Function = TypeConcept<T, std::is_function<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Object = TypeConcept<T, std::is_object<typename std::remove_reference<T>::type>::value>;
+using Object = TypeConcept<T, std::is_object<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Scalar = TypeConcept<T, std::is_scalar<typename std::remove_reference<T>::type>::value>;
+using Scalar = TypeConcept<T, std::is_scalar<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Class = TypeConcept<T, std::is_class<typename std::remove_reference<T>::type>::value>;
+using Class = TypeConcept<T, std::is_class<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Union = TypeConcept<T, std::is_union<typename std::remove_reference<T>::type>::value>;
+using Union = TypeConcept<T, std::is_union<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Trivial = TypeConcept<T, std::is_trivial<typename std::remove_reference<T>::type>::value>;
-
-template <typename T>
-using TriviallyCopyable = TypeConcept<T, std::is_trivially_copyable<typename std::remove_reference<T>::type>::value>;
+using TriviallyCopyable = TypeConcept<T, std::is_trivially_copyable<detail::remove_ref_t<T>>::value>;
 
 template <typename T, typename... Args>
 using Constructible = TypeConcept<T, std::is_constructible<T, Args...>::value>;

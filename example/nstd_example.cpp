@@ -9,9 +9,10 @@
 #include <unused.hpp>
 #include <utility.hpp>
 
-#include <type_traits>
-#include <string>
 #include <iostream>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
 struct A {};
 
@@ -44,20 +45,14 @@ struct D {
   }
 };
 
-using S = std::string;
-
 template <typename T>
 using copy_assign_t = decltype(std::declval<T&>() = std::declval<const T&>());
 
 int main() {
-#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ > 5) || (defined(_MSC_VER) && _MSC_VER >= 1910)
   static_assert(std::is_same<nstd::void_t<>, void>::value, "");
   static_assert(nstd::is_detected<copy_assign_t, A>::value, "");
   static_assert(!nstd::is_detected<copy_assign_t, C>::value, "");
-#  if defined(__cpp_variable_templates) && __cpp_variable_templates >= 201304L
   static_assert(nstd::is_detected_v<copy_assign_t, B>, "");
-#  endif
-#endif
 
   static_assert(std::is_same<nstd::remove_all_ptr<int**>::type, int>::value, "");
 
@@ -83,9 +78,7 @@ int main() {
 
   static_assert(nstd::is_same_signedness<unsigned int, unsigned short>::value, "");
   static_assert(!nstd::is_same_signedness<unsigned int, signed short>::value, "");
-#if defined(__cpp_variable_templates) && __cpp_variable_templates >= 201304L
   static_assert(nstd::is_same_signedness_v<signed int, signed short>, "");
-#endif
 
   A a;
   NSTD_UNUSED(a);

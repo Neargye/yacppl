@@ -167,53 +167,29 @@ template <typename To, template <typename...> class Op, typename... Args>
 using is_detected_convertible = std::is_convertible<detected_t<Op, Args...>, To>;
 
 template <typename T>
-struct identity {
+struct type_identity {
   using type = T;
 };
 
 template <typename T>
-struct type_identity : identity<T> {};
-
-template <typename T>
-using identity_t = typename identity<T>::type;
-
-template <typename T>
 using type_identity_t = typename type_identity<T>::type;
 
-// Removes one pointer level from the given type.
 template <typename T>
-struct remove_ptr : std::remove_pointer<T> {};
+struct remove_cvref : std::remove_cv<remove_reference_t<T>> {};
 
 template <typename T>
-using remove_ptr_t = remove_pointer_t<T>;
-
-// Removes reference specifiers from the given type.
-template <typename T>
-struct remove_ref : std::remove_reference<T> {};
-
-template <typename T>
-using remove_ref_t = remove_reference_t<T>;
-
-// Removes const, volatile, reference specifiers from the given type.
-template <typename T>
-struct remove_cv_ref : std::remove_cv<remove_reference_t<T>> {};
-
-template <typename T>
-using remove_cv_ref_t = typename remove_cv_ref<T>::type;
-
-template <typename T>
-using remove_cvref_t = remove_cv_ref_t<T>;
+using remove_cvref_t = typename remove_cvref<T>::type;
 
 // Removes all pointer levels from the given type.
 template <typename T>
-struct remove_all_ptr : conditional_t<std::is_pointer<T>::value, remove_all_ptr<remove_pointer_t<T>>, identity<T>> {};
+struct remove_all_ptr : conditional_t<std::is_pointer<T>::value, remove_all_ptr<remove_pointer_t<T>>, type_identity<T>> {};
 
 template <typename T>
 using remove_all_ptr_t = typename remove_all_ptr<T>::type;
 
 // Removes all const, volatile, reference, pointer specifiers from the given type.
 template <typename T>
-struct remove_all_cv_ref_ptr : remove_cv_ref<remove_all_ptr_t<remove_cv_ref_t<T>>> {};
+struct remove_all_cv_ref_ptr : remove_cvref<remove_all_ptr_t<remove_cvref_t<T>>> {};
 
 template <typename T>
 using remove_all_cv_ref_ptr_t = typename remove_all_cv_ref_ptr<T>::type;
@@ -223,7 +199,7 @@ template <typename T>
 struct remove_all_cv_ref_ptr_ext
     : conditional_t<std::is_array<remove_all_cv_ref_ptr_t<T>>::value,
                     remove_all_cv_ref_ptr_ext<remove_all_extents_t<remove_all_cv_ref_ptr_t<T>>>,
-                    identity<remove_all_cv_ref_ptr_t<T>>> {};
+                    type_identity<remove_all_cv_ref_ptr_t<T>>> {};
 
 template <typename T>
 using remove_all_cv_ref_ptr_ext_t = typename remove_all_cv_ref_ptr_ext<T>::type;

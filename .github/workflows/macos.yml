@@ -1,28 +1,38 @@
 name: macos
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    name: "${{ matrix.os }} (${{ matrix.config }})"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
-        build_type: [Release, Debug]
-
-    name: "${{ matrix.os }} / ${{ matrix.build_type }}"
-    runs-on: ${{ matrix.os }}
-
+        include:
+        - { os: macos-15, config: Release }
+        - { os: macos-26, config: Debug }
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - name: Configure
-      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-
-    - name: Build
-      run: cmake --build build --parallel
-
-    - name: Test
-      run: ctest --test-dir build --output-on-failure
+    - name: Build and test
+      run: |
+        c++ --version
+        jobs="$(sysctl -n hw.logicalcpu)"
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+        cmake --build build --parallel "$jobs"
+        ctest --test-dir build --parallel "$jobs" --output-on-failure --no-tests=error

@@ -1,38 +1,123 @@
 name: ubuntu
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    name: "${{ matrix.name || matrix.cxx }}"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        compiler:
-        - { name: "GCC 12",   cc: "gcc-12",   cxx: "g++-12" }
-        - { name: "GCC 13",   cc: "gcc-13",   cxx: "g++-13" }
-        - { name: "GCC 14",   cc: "gcc-14",   cxx: "g++-14" }
-        - { name: "Clang 16", cc: "clang-16", cxx: "clang++-16" }
-        - { name: "Clang 17", cc: "clang-17", cxx: "clang++-17" }
-        - { name: "Clang 18", cc: "clang-18", cxx: "clang++-18" }
-        build_type: [Release, Debug]
-
-    name: "${{ matrix.compiler.name }} / ${{ matrix.build_type }}"
-    runs-on: ubuntu-24.04
-
+        include:
+        - { cxx: g++-9,      os: ubuntu-22.04, strict: c++17, ranges_gcc11: true }
+        - { cxx: g++-13,     os: ubuntu-24.04 }
+        - { cxx: g++-16,     os: ubuntu-26.04, sanitize: true, strict: c++17 c++20 c++23 }
+        - { cxx: clang++-13, os: ubuntu-22.04 }
+        - { cxx: clang++-18, os: ubuntu-24.04, libcxx: 18, name: clang++-18 libc++ }
+        - { cxx: clang++-22, os: ubuntu-24.04 }
+        - { cxx: clang++-23, os: ubuntu-24.04, sanitize: true, strict: c++17 c++20 c++23 }
     env:
-      CC: ${{ matrix.compiler.cc }}
-      CXX: ${{ matrix.compiler.cxx }}
-
+      CXX: ${{ matrix.cxx }}
+      CXXFLAGS: ${{ matrix.libcxx && '-stdlib=libc++' || '' }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - name: Configure
-      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+    - name: Install compiler
+      run: |
+        if ! command -v "$CXX" > /dev/null; then
+          case "$CXX" in
+            clang++-*)
+              version="${CXX#clang++-}"
+              codename="$(lsb_release -cs)"
+              wget -qO - https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /etc/apt/keyrings/llvm-archive-keyring.gpg > /dev/null
+              echo "deb [signed-by=/etc/apt/keyrings/llvm-archive-keyring.gpg] https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$version main" | sudo tee /etc/apt/sources.list.d/llvm.list
+              packages="clang-$version" ;;
+            *)
+              sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
+              packages="$CXX" ;;
+          esac
+        fi
+        if [ -n "${{ matrix.libcxx }}" ]; then
+          packages="${packages-} libc++-${{ matrix.libcxx }}-dev libc++abi-${{ matrix.libcxx }}-dev"
+        fi
+        if [ -n "${packages-}" ]; then
+          sudo apt-get update
+          sudo apt-get install -y $packages
+        fi
+        "$CXX" --version
 
-    - name: Build
-      run: cmake --build build --parallel
+    - name: Strict warnings
+      if: ${{ matrix.strict }}
+      run: |
+        flags=(-Wall -Wextra -pedantic-errors -Werror -Wconversion -Wsign-conversion -Wold-style-cast -Wundef -Wcast-qual -Wnon-virtual-dtor -Wnull-dereference -Wimplicit-fallthrough)
+        case "$CXX" in
+          g++*) flags+=(-Wshadow -Wuseless-cast -Wduplicated-branches -Wduplicated-cond -Wlogical-op) ;;
+          *) flags+=(-Wshadow-all -Wextra-semi -Wcomma -Wunreachable-code) ;;
+        esac
+        # byte, state_saver and utility tests are not clean under -Wshadow and -Wsign-conversion;
+        # their headers are covered through the examples.
+        sources=(
+          example/*.cpp
+          test/attributes_test.cpp
+          test/concepts_test.cpp
+          test/type_traits_test.cpp
+          test/unused_test.cpp
+        )
+        check() {
+          echo "$CXX $*"
+          "$CXX" -fsyntax-only "${flags[@]}" -DDOCTEST_CONFIG_USE_STD_HEADERS -Iinclude -Itest/3rdparty/doctest "$@"
+        }
+        # Minimum modes: attributes.hpp is C++98, the other C++11 headers are C++11.
+        check -std=c++98 test/attributes_test.cpp
+        check -std=c++11 example/{attributes,concepts,state_saver_exit,state_saver_fail,state_saver_success,type_traits,unused}_example.cpp
+        for std in ${{ matrix.strict }}; do
+          check -std="$std" -fno-exceptions -DSTATE_SAVER_TEST_NO_EXCEPTIONS test/state_saver_config_test.cpp
+          check -std="$std" "${sources[@]}"
+        done
 
-    - name: Test
-      run: ctest --test-dir build --output-on-failure
+    - name: Check both <ranges> include orders (GCC 11)
+      if: ${{ matrix.ranges_gcc11 }}
+      run: |
+        # libstdc++ 11 declares subrange's get overloads in <ranges>; g++-11 is preinstalled on ubuntu-22.04.
+        flags=(-std=c++20 -Wall -Wextra -pedantic-errors -Werror -fsyntax-only -Iinclude -Itest/3rdparty/doctest -DDOCTEST_CONFIG_USE_STD_HEADERS)
+        g++-11 "${flags[@]}" test/utility_test.cpp
+        g++-11 "${flags[@]}" -include ranges test/utility_test.cpp
+
+    - name: Build and test
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build build --parallel "$(nproc)"
+        ctest --test-dir build --parallel "$(nproc)" --output-on-failure --no-tests=error
+
+    - name: Require libc++
+      if: ${{ matrix.libcxx }}
+      run: ldd build/test/yacppl-cpp17.t | grep -F 'libc++.so.1 => /'
+
+    - name: Sanitizers (ASan + UBSan)
+      if: ${{ matrix.sanitize }}
+      env:
+        CXXFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+        LDFLAGS: -fsanitize=address,undefined
+        ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: |
+        # Newer runner kernels use more ASLR entropy than older sanitizer runtimes support.
+        sudo sysctl vm.mmap_rnd_bits=28
+        cmake -S . -B build-sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug
+        cmake --build build-sanitize --parallel "$(nproc)"
+        ctest --test-dir build-sanitize --parallel "$(nproc)" --output-on-failure --no-tests=error

@@ -1,28 +1,44 @@
 name: windows
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    name: "${{ matrix.compiler }} (${{ matrix.platform }}, ${{ matrix.config }})"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
-        config: [Release, Debug]
-
-    name: "${{ matrix.os }} / x64 / ${{ matrix.config }}"
-    runs-on: ${{ matrix.os }}
-
+        include:
+        - { os: windows-2022, compiler: msvc-2022, platform: Win32, config: Debug }
+        - { os: windows-2025, compiler: msvc-2026, platform: x64, config: Release, flags: /analyze }
+        - { os: windows-2022, compiler: msvc-v142, platform: x64, config: Release, toolset: v142 }
+        - { os: windows-2025, compiler: clang-cl, platform: x64, config: Debug, toolset: ClangCL }
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - name: Configure
-      run: cmake -S . -B build -A x64
-
-    - name: Build
-      run: cmake --build build --parallel --config ${{ matrix.config }}
-
-    - name: Test
-      run: ctest --test-dir build --output-on-failure -C ${{ matrix.config }}
+    - name: Build and test
+      env:
+        CXXFLAGS: ${{ matrix.flags }}
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        cmake -S . -B build -A ${{ matrix.platform }} -T "${{ matrix.toolset }}"
+        cmake --build build --parallel --config ${{ matrix.config }}
+        ctest --test-dir build -C ${{ matrix.config }} --parallel $env:NUMBER_OF_PROCESSORS --output-on-failure --no-tests=error

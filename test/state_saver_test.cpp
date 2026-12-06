@@ -140,6 +140,9 @@ struct initializer_list_snapshot {
 
   explicit initializer_list_snapshot(int value) noexcept : value(value) {}
   initializer_list_snapshot(const initializer_list_snapshot&) noexcept = default;
+#if __cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L)
+  [[nodiscard]]
+#endif
   initializer_list_snapshot& operator=(const initializer_list_snapshot&) noexcept = default;
   initializer_list_snapshot(std::initializer_list<initializer_list_snapshot>) {
     throw std::runtime_error{"initializer-list construction must not be used"};
@@ -240,6 +243,16 @@ struct has_restore : std::false_type {};
 
 template <typename T>
 struct has_restore<T, typename make_void<decltype(std::declval<T&>().restore())>::type> : std::true_type {};
+
+struct heap_probe {
+  explicit heap_probe(int&) {}
+};
+
+template <typename T, typename = void>
+struct has_heap_new : std::false_type {};
+
+template <typename T>
+struct has_heap_new<T, typename make_void<decltype(new T(std::declval<int&>()))>::type> : std::true_type {};
 
 template <typename T, bool = has_restore<T>::value>
 struct has_nothrow_restore : std::false_type {};
@@ -430,6 +443,24 @@ TEST_CASE("state_saver macros accept variables of rvalue reference type") {
   CHECK(value == original_value);
 }
 
+TEST_CASE("guard macros preserve qualifiers inherited from the enclosing object") {
+  struct record { int value; };
+  volatile record object{original_value};
+  {
+    MAKE_SAVER_EXIT(guard, object.value);
+    object.value = changed_value;
+    guard.restore();
+    CHECK(object.value == original_value);
+    object.value = changed_value;
+  }
+  CHECK(object.value == original_value);
+
+  WITH_SAVER_SUCCESS(object.value) {
+    object.value = changed_value;
+  }
+  CHECK(object.value == original_value);
+}
+
 TEST_CASE("dismiss disables automatic restore") {
   int value = original_value;
 
@@ -516,6 +547,13 @@ TEST_CASE("restore participates only for copy-assignable values") {
                 "restore should be available for copy-assignable values.");
   static_assert(!has_restore<nstd::saver_exit<move_assignable_only&>>::value,
                 "restore should be unavailable for move-only assignable values.");
+}
+
+TEST_CASE("state_saver guards cannot be allocated on the heap") {
+  static_assert(!has_heap_new<nstd::saver_exit<int&>>::value, "saver_exit must not support operator new.");
+  static_assert(!has_heap_new<nstd::saver_fail<int&>>::value, "saver_fail must not support operator new.");
+  static_assert(!has_heap_new<nstd::saver_success<int&>>::value, "saver_success must not support operator new.");
+  static_assert(has_heap_new<heap_probe>::value, "Heap detection must accept ordinary types.");
 }
 
 TEST_CASE("state_saver exception specifications match the selected expressions") {

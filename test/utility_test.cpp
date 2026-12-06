@@ -681,9 +681,19 @@ TEST_CASE("apply_each supports tuple-like lvalues, const lvalues, and rvalues") 
   CHECK(second.calls == 1);
 }
 
+// std::is_invocable fails hard for these results with the MSVC STL under Clang and with libc++ without __builtin_invoke.
+#if defined(_MSC_VER) && defined(__clang__)
+#  define UTILITY_TEST_INVOCABLE_HARD_ERRORS
+#elif defined(_LIBCPP_VERSION)
+#  if _LIBCPP_VERSION < 220000 || !defined(__has_builtin)
+#    define UTILITY_TEST_INVOCABLE_HARD_ERRORS
+#  elif !__has_builtin(__builtin_invoke)
+#    define UTILITY_TEST_INVOCABLE_HARD_ERRORS
+#  endif
+#endif
+
 TEST_CASE("invoke_each and apply_each require discardable callback results") {
-  // MSVC STL std::is_invocable fails hard for these results under Clang, so clang-cl checks only the accepted cases.
-#if !(defined(_MSC_VER) && defined(__clang__))
+#if !defined(UTILITY_TEST_INVOCABLE_HARD_ERRORS)
   static_assert(!is_detected<invoke_each_result_t, undestroyable_result_callable, int>::value, "a result returned by value must be destructible.");
   static_assert(!is_detected<invoke_each_result_t, incomplete_result_callable, int>::value, "a result returned by value must be complete.");
   static_assert(!is_detected<apply_each_result_t, undestroyable_result_callable, std::tuple<int>>::value, "a result returned by value must be destructible.");
@@ -701,7 +711,10 @@ TEST_CASE("invoke_each and apply_each require discardable callback results") {
   CHECK(sum == 1);
 }
 
-#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+#undef UTILITY_TEST_INVOCABLE_HARD_ERRORS
+
+// Clang 13 with libstdc++ 12 rejects this subrange inside view_interface; Clang 17 accepts it.
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L && !(defined(__clang__) && defined(__GLIBCXX__) && __clang_major__ < 17)
 namespace {
 
 struct copy_error {};
@@ -875,7 +888,10 @@ TEST_CASE("constexpr_for iterates over the requested range") {
   static_assert(narrow_sum == 6, "constexpr_for must preserve narrow integral parameter types.");
   static_assert(!can_constexpr_for<0, 1, 1, undestroyable_result (*)(int)>::value, "a result returned by value must be destructible.");
   static_assert(!can_constexpr_for<0, 1, 1, incomplete_result (*)(int)>::value, "a result returned by value must be complete.");
+#if !(defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 11)
+  // GCC before 11 rejects a function type with an abstract return type (P0929).
   static_assert(!can_constexpr_for<0, 1, 1, abstract_result (*)(int)>::value, "a result returned by value must be concrete.");
+#endif
   static_assert(can_constexpr_for<0, 1, 1, undestroyable_result& (*)(int)>::value, "discarding a reference does not destroy its object.");
   static_assert(can_constexpr_for<0, 1, 1, incomplete_result& (*)(int)>::value, "discarding a reference does not require a complete object.");
   static_assert(can_constexpr_for<0, 1, 1, only_zero_callable>::value, "callable valid for every iteration must be accepted.");

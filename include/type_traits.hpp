@@ -189,20 +189,20 @@ using remove_all_ptr_t = typename remove_all_ptr<T>::type;
 
 // Strips cv, references and every pointer level.
 template <typename T>
-struct remove_all_cv_ref_ptr : remove_cvref<remove_all_ptr_t<remove_cvref_t<T>>> {};
+struct remove_all_cvref_ptr : remove_cvref<remove_all_ptr_t<remove_cvref_t<T>>> {};
 
 template <typename T>
-using remove_all_cv_ref_ptr_t = typename remove_all_cv_ref_ptr<T>::type;
+using remove_all_cvref_ptr_t = typename remove_all_cvref_ptr<T>::type;
 
 // Strips cv, references, pointers and array extents at every level.
 template <typename T>
-struct remove_all_cv_ref_ptr_ext
-    : conditional_t<std::is_array<remove_all_cv_ref_ptr_t<T>>::value,
-                    remove_all_cv_ref_ptr_ext<remove_all_extents_t<remove_all_cv_ref_ptr_t<T>>>,
-                    type_identity<remove_all_cv_ref_ptr_t<T>>> {};
+struct remove_all_cvref_ptr_extents
+    : conditional_t<std::is_array<remove_all_cvref_ptr_t<T>>::value,
+                    remove_all_cvref_ptr_extents<remove_all_extents_t<remove_all_cvref_ptr_t<T>>>,
+                    type_identity<remove_all_cvref_ptr_t<T>>> {};
 
 template <typename T>
-using remove_all_cv_ref_ptr_ext_t = typename remove_all_cv_ref_ptr_ext<T>::type;
+using remove_all_cvref_ptr_extents_t = typename remove_all_cvref_ptr_extents<T>::type;
 
 template <typename T, typename U>
 struct is_same_signedness : bool_constant<(std::is_signed<T>::value && std::is_signed<U>::value) || (std::is_unsigned<T>::value && std::is_unsigned<U>::value)> {};

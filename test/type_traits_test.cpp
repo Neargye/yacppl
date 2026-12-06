@@ -163,10 +163,10 @@ TEST_CASE("custom removal traits remove all requested qualifiers") {
   static_assert(std::is_same<nstd::remove_all_ptr_t<int***>, int>::value, "remove_all_ptr_t must remove all pointer levels.");
   static_assert(std::is_same<nstd::remove_all_ptr_t<int* const* volatile>, int>::value, "remove_all_ptr_t must remove cv-qualified pointer levels.");
   static_assert(std::is_same<nstd::remove_all_ptr_t<int (*const volatile)(double)>, function_type>::value, "remove_all_ptr_t must preserve the pointed-to function type.");
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_t<const int* const volatile&>, int>::value, "remove_all_cv_ref_ptr_t must remove cv/ref/pointers.");
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext_t<const int* const volatile (&)[2]>, int>::value, "remove_all_cv_ref_ptr_ext_t must remove cv/ref/pointers/arrays.");
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext_t<int* const volatile (&)[]>, int>::value, "remove_all_cv_ref_ptr_ext_t must handle unknown-bound arrays.");
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext_t<function_pointer_array>, function_type>::value, "remove_all_cv_ref_ptr_ext_t must preserve function types behind pointer arrays.");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_t<const int* const volatile&>, int>::value, "remove_all_cvref_ptr_t must remove cv/ref/pointers.");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents_t<const int* const volatile (&)[2]>, int>::value, "remove_all_cvref_ptr_extents_t must remove cv/ref/pointers/arrays.");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents_t<int* const volatile (&)[]>, int>::value, "remove_all_cvref_ptr_extents_t must handle unknown-bound arrays.");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents_t<function_pointer_array>, function_type>::value, "remove_all_cvref_ptr_extents_t must preserve function types behind pointer arrays.");
 }
 
 TEST_CASE("same signedness only matches actual signed or unsigned categories") {

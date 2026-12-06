@@ -62,19 +62,19 @@ int main() {
 
   const auto& rp = &p;
   NSTD_UNUSED(rp);
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr<decltype(rp)>::type, int>::value, "");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr<decltype(rp)>::type, int>::value, "");
 
   const auto& rp_ = &rp;
   NSTD_UNUSED(rp_);
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_t<decltype(rp_)>, int>::value, "");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_t<decltype(rp_)>, int>::value, "");
 
   const volatile int* const* volatile**** i[10];
   NSTD_UNUSED(i);
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext<decltype(i)>::type, int>::value, "");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents<decltype(i)>::type, int>::value, "");
 
   const auto& ri = &i;
   NSTD_UNUSED(ri);
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext_t<decltype(ri)>, int>::value, "");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents_t<decltype(ri)>, int>::value, "");
 
   static_assert(nstd::is_same_signedness<unsigned int, unsigned short>::value, "");
   static_assert(!nstd::is_same_signedness<unsigned int, signed short>::value, "");

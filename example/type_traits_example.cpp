@@ -26,8 +26,8 @@ typename T::value_type default_value() {
 }
 
 int main() {
-  static_assert(std::is_same<nstd::remove_all_cv_ref_ptr_ext_t<const int* const (&)[2]>, int>::value,
-                "remove_all_cv_ref_ptr_ext_t must remove cv/ref/pointer/array wrappers.");
+  static_assert(std::is_same<nstd::remove_all_cvref_ptr_extents_t<const int* const (&)[2]>, int>::value,
+                "remove_all_cvref_ptr_extents_t must remove cv/ref/pointer/array wrappers.");
   static_assert(nstd::is_detected<value_type_t, record>::value, "record has value_type.");
   static_assert(!nstd::is_detected<value_type_t, no_value_type>::value, "no_value_type has no value_type.");
   static_assert(nstd::is_detected<copy_assign_t, record>::value, "record is copy assignable.");

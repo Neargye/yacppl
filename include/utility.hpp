@@ -140,15 +140,30 @@ using require_standard_integer_t = std::enable_if_t<is_standard_integer_v<T>, in
 template <typename T, typename U>
 using require_standard_integer_pair_t = std::enable_if_t<is_standard_integer_v<T> && is_standard_integer_v<U>, int>;
 
+template <typename T>
+inline constexpr bool is_constexpr_for_index_v = std::is_integral_v<T> && !std::is_same_v<T, bool>;
+
+// Only a negative value can fail to convert to the common index type.
+template <typename Index, auto V, bool = std::is_signed_v<decltype(V)> && std::is_unsigned_v<Index>>
+struct is_representable_index : std::true_type {};
+
+template <typename Index, auto V>
+struct is_representable_index<Index, V, true> : std::bool_constant<(V >= 0)> {};
+
 template <auto Start, auto End, auto Inc,
-          bool = std::is_integral_v<decltype(Start)> &&
-                 !std::is_same_v<decltype(Start), bool> &&
-                 std::is_same_v<decltype(Start), decltype(End)> &&
-                 std::is_same_v<decltype(Start), decltype(Inc)>>
-struct is_valid_constexpr_for_range : std::false_type {};
+          bool = is_constexpr_for_index_v<decltype(Start)> && is_constexpr_for_index_v<decltype(End)> && is_constexpr_for_index_v<decltype(Inc)>>
+struct constexpr_for_range {
+  static constexpr bool is_valid = false;
+};
 
 template <auto Start, auto End, auto Inc>
-struct is_valid_constexpr_for_range<Start, End, Inc, true> : std::bool_constant<(Inc > 0)> {};
+struct constexpr_for_range<Start, End, Inc, true> {
+  using index_type = std::common_type_t<decltype(Start), decltype(End), decltype(Inc)>;
+  static constexpr index_type start = static_cast<index_type>(Start);
+  static constexpr index_type end = static_cast<index_type>(End);
+  static constexpr index_type inc = static_cast<index_type>(Inc);
+  static constexpr bool is_valid = Inc > 0 && is_representable_index<index_type, Start>::value && is_representable_index<index_type, End>::value;
+};
 
 // Computed in the unsigned type so that no intermediate value overflows.
 template <auto Start, auto End, auto Inc, typename U = std::make_unsigned_t<decltype(Start)>>
@@ -180,11 +195,11 @@ template <auto Start, auto Inc, typename F, typename U, U... I>
 struct is_constexpr_for_invocable<Start, Inc, F, std::integer_sequence<U, I...>>
     : std::bool_constant<all_of_v<is_constexpr_for_callable<F, constexpr_for_index_t<Start, Inc, U, I>>::value...>> {};
 
-template <auto Start, auto End, auto Inc, typename F, bool = is_valid_constexpr_for_range<Start, End, Inc>::value>
+template <typename F, typename Range, bool = Range::is_valid>
 struct constexpr_for_traits : std::false_type {};
 
-template <auto Start, auto End, auto Inc, typename F>
-struct constexpr_for_traits<Start, End, Inc, F, true> : is_constexpr_for_invocable<Start, Inc, F, constexpr_for_indices_t<Start, End, Inc>> {};
+template <typename F, typename Range>
+struct constexpr_for_traits<F, Range, true> : is_constexpr_for_invocable<Range::start, Range::inc, F, constexpr_for_indices_t<Range::start, Range::end, Range::inc>> {};
 
 // A separate call per index ends each callback result's lifetime before the next call.
 template <typename I, typename F>
@@ -233,11 +248,13 @@ template <typename T, std::enable_if_t<!std::is_lvalue_reference_v<T>, int> = 0>
   return static_cast<T&&>(t);
 }
 
+// Copies or moves into a prvalue of the same type without cv and reference; arrays and functions are rejected.
 template <typename T, std::enable_if_t<std::is_constructible_v<std::remove_cv_t<std::remove_reference_t<T>>, T&&>, int> = 0>
 [[nodiscard]] constexpr auto unforward(T&& t) noexcept(std::is_nothrow_constructible_v<std::remove_cv_t<std::remove_reference_t<T>>, T&&>) -> std::remove_cv_t<std::remove_reference_t<T>> {
   return std::remove_cv_t<std::remove_reference_t<T>>(::nstd::forward<T>(t));
 }
 
+// Like unforward, but decays arrays and functions to pointers, as passing by value does.
 template <typename T, std::enable_if_t<std::is_constructible_v<std::decay_t<T>, T&&>, int> = 0>
 [[nodiscard]] constexpr auto decay_copy(T&& t) noexcept(std::is_nothrow_constructible_v<std::decay_t<T>, T&&>) -> std::decay_t<T> {
   return std::decay_t<T>(::nstd::forward<T>(t));
@@ -318,9 +335,10 @@ template <typename R, typename T, detail::require_standard_integer_t<R> = 0, det
 }
 
 // https://artificial-mind.net/blog/2020/10/31/constexpr-for
-template <auto Start, auto End, auto Inc, typename F, std::enable_if_t<detail::constexpr_for_traits<Start, End, Inc, F>::value, int> = 0>
+template <auto Start, auto End, auto Inc = static_cast<decltype(Start)>(1), typename F, std::enable_if_t<detail::constexpr_for_traits<F, detail::constexpr_for_range<Start, End, Inc>>::value, int> = 0>
 constexpr void constexpr_for(F&& f) {
-  detail::constexpr_for_impl<Start, Inc>(f, detail::constexpr_for_indices_t<Start, End, Inc>{});
+  using range = detail::constexpr_for_range<Start, End, Inc>;
+  detail::constexpr_for_impl<range::start, range::inc>(f, detail::constexpr_for_indices_t<range::start, range::end, range::inc>{});
 }
 
 } // namespace nstd

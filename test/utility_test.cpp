@@ -899,10 +899,12 @@ TEST_CASE("constexpr_for iterates over the requested range") {
   static_assert(can_constexpr_for<1, 1, 1, incompatible_callable>::value, "an empty range must not require an invocable callable.");
   static_assert(!can_constexpr_for<0, 1, 0, any_index_callable>::value, "zero increment must be rejected through SFINAE.");
   static_assert(!can_constexpr_for<0, 1, -1, any_index_callable>::value, "negative increment must be rejected through SFINAE.");
-  static_assert(!can_constexpr_for<0, 1u, 1, any_index_callable>::value, "mixed parameter types must be rejected through SFINAE.");
+  static_assert(can_constexpr_for<0, 1u, 1, any_index_callable>::value, "bounds of different integer types must use their common type.");
+  static_assert(!can_constexpr_for<-1, 1u, 1, any_index_callable>::value, "a start that the common type cannot represent must be rejected.");
+  static_assert(!can_constexpr_for<0, -1, 1u, any_index_callable>::value, "an end that the common type cannot represent must be rejected.");
   static_assert(!can_constexpr_for<false, true, true, any_index_callable>::value, "bool loop parameters must be rejected through SFINAE.");
   static_assert(!can_constexpr_for<nullptr, nullptr, nullptr, any_index_callable>::value, "non-integral parameters must not instantiate arithmetic comparisons.");
-  static_assert(!can_constexpr_for<0, 1, 1u, any_index_callable>::value, "the increment must have the same type as the bounds.");
+  static_assert(can_constexpr_for<0, 1, 1u, any_index_callable>::value, "the increment may have another integer type.");
 
   using member_callable = decltype(&std::integral_constant<int, 0>::operator());
   static_assert(std::is_invocable_v<member_callable, std::integral_constant<int, 0>>, "test must distinguish INVOKE from a direct call.");
@@ -915,6 +917,27 @@ TEST_CASE("constexpr_for iterates over the requested range") {
   CHECK(negative_sum == -3);
   CHECK(overflow_safe_count == 1);
   CHECK(narrow_sum == 6);
+}
+
+TEST_CASE("constexpr_for defaults the step and accepts mixed bound types") {
+  constexpr int sum = [] {
+    int value = 0;
+    nstd::constexpr_for<0, 4>([&value](auto index) {
+      value += index;
+    });
+    return value;
+  }();
+  static_assert(sum == 6, "the default step must be one.");
+
+  const auto values = std::make_tuple(1, 2.0, 3L);
+  double total = 0;
+  nstd::constexpr_for<0, std::tuple_size_v<decltype(values)>>([&](auto index) {
+    static_assert(std::is_same_v<typename decltype(index)::value_type, std::size_t>, "mixed bounds must use their common type.");
+    total += static_cast<double>(std::get<index>(values));
+  });
+
+  CHECK(sum == 6);
+  CHECK(total == 6.0);
 }
 
 TEST_CASE("constexpr_for preserves extreme index values and order") {

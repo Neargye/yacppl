@@ -103,7 +103,7 @@ const auto copy = nstd::from_bytes<packet_header>(buffer.data());
 
 ## utility
 
-Safe signed/unsigned comparison (`cmp_less`, `cmp_equal`, ..., `in_range`), `to_underlying`, `forward_like`, `bit_cast`, `invoke_each` and `apply_each` (call a function for each argument or tuple element), `constexpr_for`, `decay_copy`, and a `move` that rejects const objects.
+Safe signed/unsigned comparison (`cmp_less`, `cmp_equal`, ..., `in_range`), `to_underlying`, `forward_like`, `bit_cast`, `invoke_each` and `apply_each` (call a function for each argument or tuple element), `constexpr_for`, `unforward`, `decay_copy`, and a `move` that rejects const objects.
 
 ```cpp
 nstd::cmp_less(-1, 0u);            // true, while -1 < 0u is false.
@@ -112,10 +112,11 @@ nstd::in_range<std::uint8_t>(300); // false.
 nstd::invoke_each([](const auto& x) { std::cout << x << '\n'; }, 1, "two", 3.0);
 
 const auto values = std::make_tuple(1, "two", 3.0);
-nstd::constexpr_for<0, 3, 1>([&](auto i) { std::cout << std::get<i>(values) << '\n'; });
+nstd::constexpr_for<0, std::tuple_size_v<decltype(values)>>([&](auto i) { std::cout << std::get<i>(values) << '\n'; });
 ```
 
 - `nstd::bit_cast<To>(from)` copies between same-size trivially copyable types. The source must be non-volatile and the destination must be cv-unqualified, default-constructible, and trivially constructible from either a const lvalue or an rvalue of its own type. The bytes must represent a valid destination value. This helper is not `constexpr`.
-- `nstd::constexpr_for<Start, End, Inc>(f)` calls `f` with an `std::integral_constant` for each index from `Start` below `End`. All three values must have the same integral type, and `Inc` must be positive.
+- `nstd::constexpr_for<Start, End, Inc = 1>(f)` calls `f` with an `std::integral_constant` for each index from `Start` below `End`. The values may have different integer types (not `bool`): they are converted to their common type, which is also the index type, and must be representable in it. `Inc` must be positive.
+- `nstd::unforward(x)` returns a copy (or move) of `x` without cv and reference qualifiers. `nstd::decay_copy(x)` also decays arrays and functions to pointers, as passing by value does.
 
 [MIT License](LICENSE)

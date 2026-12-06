@@ -19,6 +19,11 @@ int fallthrough_value(int value) {
   return result;
 }
 
+// An unused internal-linkage function: MSVC before C++17 reports C4505 unless the macro suppresses it.
+ATTR_MAYBE_UNUSED static int unused_function() {
+  return 0;
+}
+
 #if !defined(_MSC_VER) && __cplusplus < 201103L
 int main() {
   return (fallthrough_value(1) == 3 && fallthrough_value(2) == 2 && fallthrough_value(0) == 0) ? 0 : 1;

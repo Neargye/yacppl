@@ -153,7 +153,7 @@
 #  elif defined(__clang__) || defined(__GNUC__)
 #    define ATTR_MAYBE_UNUSED __attribute__((__unused__))
 #  elif defined(_MSC_VER)
-#    define ATTR_MAYBE_UNUSED __pragma(warning(suppress : 4100 4101 4189))
+#    define ATTR_MAYBE_UNUSED __pragma(warning(suppress : 4100 4101 4189 4505))
 #  else
 #    define ATTR_MAYBE_UNUSED
 #  endif

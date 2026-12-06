@@ -50,23 +50,41 @@ struct bool_pack {};
 template <bool... B>
 inline constexpr bool all_of_v = std::is_same_v<bool_pack<true, B...>, bool_pack<B..., true>>;
 
-template <typename F, typename... Args>
-using enable_if_invocable_each_t = std::enable_if_t<all_of_v<std::is_invocable_v<F&, Args>...>>;
+// Discarding a class prvalue materializes it, even when the callback's return type can be named by decltype.
+template <typename R, typename = void>
+struct is_discardable_result : std::bool_constant<std::is_void_v<R> || std::is_reference_v<R>> {};
+
+template <typename R>
+struct is_discardable_result<R, std::void_t<decltype(sizeof(R))>> : std::bool_constant<!std::is_abstract_v<R> && std::is_destructible_v<R>> {};
+
+// A callback qualifies only if its result can also be discarded.
+template <typename F, typename Arg, typename = void>
+struct is_each_invocable : std::false_type {};
+
+template <typename F, typename Arg>
+struct is_each_invocable<F, Arg, std::enable_if_t<std::is_invocable_v<F&, Arg>>> : is_discardable_result<std::invoke_result_t<F&, Arg>> {};
+
+// The nothrow query names the result's destructor, so it is instantiated only for valid calls.
+template <typename F, typename Arg>
+struct is_nothrow_each_invocable : std::conjunction<is_each_invocable<F, Arg>, std::is_nothrow_invocable<F&, Arg>> {};
 
 template <typename F, typename... Args>
-inline constexpr bool is_nothrow_invocable_each_v = all_of_v<std::is_nothrow_invocable_v<F&, Args>...>;
+using enable_if_invocable_each_t = std::enable_if_t<all_of_v<is_each_invocable<F, Args>::value...>>;
+
+template <typename F, typename... Args>
+inline constexpr bool is_nothrow_invocable_each_v = all_of_v<is_nothrow_each_invocable<F, Args>::value...>;
 
 // ADL also finds get overloads declared after this header, such as ranges::get.
 using std::get;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<std::is_invocable_v<F&, decltype(get<I>(std::declval<Tuple>()))>...>>;
+auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<is_each_invocable<F, decltype(get<I>(std::declval<Tuple>()))>::value...>>;
 
 template <typename, typename>
 auto test_applicable_each(...) -> std::false_type;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<noexcept(std::invoke(std::declval<F&>(), get<I>(std::declval<Tuple>())))...>>;
+auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<(noexcept(get<I>(std::declval<Tuple>())) && is_nothrow_each_invocable<F, decltype(get<I>(std::declval<Tuple>()))>::value)...>>;
 
 template <typename, typename>
 auto test_nothrow_applicable_each(...) -> std::false_type;
@@ -154,7 +172,7 @@ template <typename F, typename I, typename = void>
 struct is_constexpr_for_callable : std::false_type {};
 
 template <typename F, typename I>
-struct is_constexpr_for_callable<F, I, std::void_t<decltype(std::declval<F&>()(std::declval<I>()))>> : std::true_type {};
+struct is_constexpr_for_callable<F, I, std::void_t<decltype(std::declval<F&>()(I{}))>> : is_discardable_result<decltype(std::declval<F&>()(I{}))> {};
 
 template <auto Start, auto Inc, typename F, typename Indices>
 struct is_constexpr_for_invocable;

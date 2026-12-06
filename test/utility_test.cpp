@@ -23,10 +23,24 @@
 
 struct tuple_size_only {};
 
+namespace throwing_get_test {
+
+struct tuple {};
+
+template <std::size_t I>
+int get(tuple) {
+  return 0;
+}
+
+} // namespace throwing_get_test
+
 namespace std {
 
 template <>
 struct tuple_size<tuple_size_only> : integral_constant<size_t, 1> {};
+
+template <>
+struct tuple_size<throwing_get_test::tuple> : integral_constant<size_t, 1> {};
 
 } // namespace std
 
@@ -144,6 +158,21 @@ struct incompatible_callable {
 struct any_index_callable {
   template <typename I>
   void operator()(I) const noexcept {}
+};
+
+struct undestroyable_result {
+  ~undestroyable_result() = delete;
+};
+
+struct incomplete_result;
+struct abstract_result { virtual void run() = 0; };
+
+struct undestroyable_result_callable {
+  undestroyable_result operator()(int) const noexcept;
+};
+
+struct incomplete_result_callable {
+  incomplete_result operator()(int) const noexcept;
 };
 
 struct only_zero_callable {
@@ -652,6 +681,28 @@ TEST_CASE("apply_each supports tuple-like lvalues, const lvalues, and rvalues") 
   CHECK(second.calls == 1);
 }
 
+TEST_CASE("invoke_each and apply_each require discardable callback results") {
+  // With the MSVC standard library, std::is_invocable itself fails hard for some of these results: under Clang for
+  // these function objects, under MSVC also for an incomplete result through a function pointer. Only the accepted
+  // cases are checked with Clang there.
+#if !(defined(_MSC_VER) && defined(__clang__))
+  static_assert(!is_detected<invoke_each_result_t, undestroyable_result_callable, int>::value, "a result returned by value must be destructible.");
+  static_assert(!is_detected<invoke_each_result_t, incomplete_result_callable, int>::value, "a result returned by value must be complete.");
+  static_assert(!is_detected<apply_each_result_t, undestroyable_result_callable, std::tuple<int>>::value, "a result returned by value must be destructible.");
+  static_assert(!is_detected<apply_each_result_t, incomplete_result_callable, std::tuple<int>>::value, "a result returned by value must be complete.");
+#endif
+  static_assert(is_detected<invoke_each_result_t, undestroyable_result& (*)(int), int>::value, "discarding a reference does not destroy its object.");
+  static_assert(is_detected<invoke_each_result_t, incomplete_result& (*)(int), int>::value, "discarding a reference does not require a complete object.");
+  static_assert(is_detected<apply_each_result_t, undestroyable_result& (*)(int), std::tuple<int>>::value, "discarding a reference does not destroy its object.");
+  static_assert(is_detected<apply_each_result_t, incomplete_result& (*)(int), std::tuple<int>>::value, "discarding a reference does not require a complete object.");
+  static_assert(is_detected<apply_each_result_t, nothrow_callable, throwing_get_test::tuple>::value, "get found by ADL must be accepted.");
+  static_assert(!noexcept(nstd::apply_each(nothrow_callable{}, throwing_get_test::tuple{})), "apply_each must reflect a throwing get.");
+
+  int sum = 0;
+  nstd::apply_each([&sum](int value) { sum += value + 1; }, throwing_get_test::tuple{});
+  CHECK(sum == 1);
+}
+
 #if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
 namespace {
 
@@ -824,6 +875,11 @@ TEST_CASE("constexpr_for iterates over the requested range") {
   static_assert(large_sum == 1999000, "constexpr_for must not be limited by template recursion depth.");
   static_assert(overflow_safe_count == 1, "constexpr_for must stop without overflowing Start + Inc.");
   static_assert(narrow_sum == 6, "constexpr_for must preserve narrow integral parameter types.");
+  static_assert(!can_constexpr_for<0, 1, 1, undestroyable_result (*)(int)>::value, "a result returned by value must be destructible.");
+  static_assert(!can_constexpr_for<0, 1, 1, incomplete_result (*)(int)>::value, "a result returned by value must be complete.");
+  static_assert(!can_constexpr_for<0, 1, 1, abstract_result (*)(int)>::value, "a result returned by value must be concrete.");
+  static_assert(can_constexpr_for<0, 1, 1, undestroyable_result& (*)(int)>::value, "discarding a reference does not destroy its object.");
+  static_assert(can_constexpr_for<0, 1, 1, incomplete_result& (*)(int)>::value, "discarding a reference does not require a complete object.");
   static_assert(can_constexpr_for<0, 1, 1, only_zero_callable>::value, "callable valid for every iteration must be accepted.");
   static_assert(!can_constexpr_for<0, 2, 1, only_zero_callable>::value, "callable invalid for a later iteration must be rejected through SFINAE.");
   static_assert(can_constexpr_for<1, 1, 1, incompatible_callable>::value, "an empty range must not require an invocable callable.");

@@ -58,7 +58,7 @@ constexpr bool is_valid_byte_shift(I shift) noexcept {
 }
 
 template <typename I>
-constexpr bool is_valid_byte_value(I value) noexcept {
+constexpr bool is_valid_byte_value([[maybe_unused]] I value) noexcept {
   if constexpr (std::is_same_v<I, bool>) {
     return true;
   } else {

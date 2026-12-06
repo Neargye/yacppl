@@ -93,11 +93,12 @@ static_assert(!nstd::is_detected<size_member_t, int>::value, "");
 
 ```cpp
 std::array<nstd::byte, sizeof(header)> buffer{};
-nstd::to_bytes(buffer.data(), header);
-const auto copy = nstd::from_bytes<packet_header>(buffer.data());
+nstd::to_bytes(buffer, header); // Does not compile if buffer is too small.
+const auto copy = nstd::from_bytes<packet_header>(buffer);
 ```
 
-- Shift counts must be nonnegative and less than `std::numeric_limits<unsigned int>::digits`. The operators check this precondition when assertions are enabled.
+- `nstd::to_byte(i)` requires `0 <= i <= 255` (the `unsigned char` range). Shift counts must be nonnegative and less than `std::numeric_limits<unsigned int>::digits`. Both preconditions are checked when assertions are enabled.
+- A buffer is a pointer, C array, or `std::array` of `nstd::byte`, `std::byte`, `unsigned char`, or `char`. Array sizes are checked: copying an object that does not fit does not compile, and a counted copy that does not fit asserts and copies nothing. Pointers are not checked.
 - `nstd::to_bytes(dst, p)` copies the pointer itself; `nstd::to_bytes(dst, p, count)` copies `count` objects that `p` points to. `nstd::from_bytes` follows the same rule.
 - Copy only trivially copyable objects, and only bytes that form a valid value of the destination type, such as bytes written by `to_bytes` for the same type. This is not a serialization format. Do not copy base-class or `[[no_unique_address]]` subobjects.
 

@@ -19,9 +19,9 @@ int main() {
 
   const packet_header header{7, 128};
   std::array<nstd::byte, sizeof(packet_header)> bytes{};
-  nstd::to_bytes(bytes.data(), header);
+  nstd::to_bytes(bytes, header);
 
-  const auto restored = nstd::from_bytes<packet_header>(bytes.data());
+  const auto restored = nstd::from_bytes<packet_header>(bytes);
 
   std::cout << "flags = " << nstd::to_integer<unsigned int>(flags) << '\n';
   std::cout << "header id = " << restored.id << ", size = " << restored.size << '\n';

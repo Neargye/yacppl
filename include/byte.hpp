@@ -30,6 +30,7 @@
 #ifndef NEARGYE_NSTD_BYTE_HPP
 #define NEARGYE_NSTD_BYTE_HPP
 
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstring>
@@ -56,35 +57,111 @@ constexpr bool is_valid_byte_shift(I shift) noexcept {
   return shift < static_cast<I>(std::numeric_limits<unsigned int>::digits);
 }
 
-template <typename T, std::size_t = sizeof(T)>
-using enable_if_byte_source_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>>;
+template <typename I>
+constexpr bool is_valid_byte_value(I value) noexcept {
+  if constexpr (std::is_same_v<I, bool>) {
+    return true;
+  } else {
+    using U = std::make_unsigned_t<I>;
+    if constexpr (std::is_signed_v<I>) {
+      if (value < 0) {
+        return false;
+      }
+    }
+    if constexpr (std::numeric_limits<U>::digits > std::numeric_limits<unsigned char>::digits) {
+      return static_cast<U>(value) <= static_cast<U>((std::numeric_limits<unsigned char>::max)());
+    } else {
+      return true;
+    }
+  }
+}
 
-template <typename T, std::size_t = sizeof(T)>
-using enable_if_byte_destination_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T>>;
+template <typename E>
+inline constexpr bool is_byte_element_v = std::is_same_v<E, byte> || std::is_same_v<E, std::byte> || std::is_same_v<E, unsigned char> || std::is_same_v<E, char>;
+
+inline constexpr std::size_t unknown_byte_capacity = (std::numeric_limits<std::size_t>::max)();
+
+// Non-buffers get a void element, so the checks reject them through SFINAE.
+template <typename Buffer>
+struct byte_buffer {
+  using element_type = void;
+  static constexpr std::size_t capacity = 0;
+};
+
+template <typename E>
+struct byte_buffer<E*> {
+  using element_type = E;
+  static constexpr std::size_t capacity = unknown_byte_capacity;
+  static constexpr E* data(E* buffer) noexcept { return buffer; }
+};
+
+template <typename E>
+struct byte_buffer<E* const> : byte_buffer<E*> {};
+
+template <typename E, std::size_t N>
+struct byte_buffer<E[N]> {
+  using element_type = E;
+  static constexpr std::size_t capacity = N;
+  static constexpr E* data(E (&buffer)[N]) noexcept { return buffer; }
+};
+
+template <typename E, std::size_t N>
+struct byte_buffer<std::array<E, N>> {
+  using element_type = E;
+  static constexpr std::size_t capacity = N;
+  static constexpr E* data(std::array<E, N>& buffer) noexcept { return buffer.data(); }
+};
+
+template <typename E, std::size_t N>
+struct byte_buffer<const std::array<E, N>> {
+  using element_type = const E;
+  static constexpr std::size_t capacity = N;
+  static constexpr const E* data(const std::array<E, N>& buffer) noexcept { return buffer.data(); }
+};
+
+template <typename Buffer>
+using byte_buffer_t = byte_buffer<std::remove_reference_t<Buffer>>;
+
+template <typename Buffer>
+inline constexpr bool is_writable_byte_buffer_v = is_byte_element_v<typename byte_buffer_t<Buffer>::element_type>;
+
+template <typename Buffer>
+inline constexpr bool is_readable_byte_buffer_v = is_byte_element_v<std::remove_const_t<typename byte_buffer_t<Buffer>::element_type>>;
+
+template <typename T, typename Buffer, std::size_t = sizeof(T)>
+using enable_if_byte_source_t = std::enable_if_t<is_writable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>>;
+
+template <typename T, typename Buffer, std::size_t = sizeof(T)>
+using enable_if_byte_destination_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T>>;
+
+template <typename T, typename Buffer, typename R>
+using enable_if_fits_t = std::enable_if_t<(sizeof(T) <= byte_buffer_t<Buffer>::capacity), R>;
 
 template <typename T>
-bool should_copy_bytes(void* dst, const void* src, std::size_t count) noexcept {
+bool should_copy_bytes(void* dst, const void* src, std::size_t count, std::size_t capacity = unknown_byte_capacity) noexcept {
   if (count == 0) {
     return false;
   }
-  const bool valid_count = count <= (std::numeric_limits<std::size_t>::max)() / sizeof(T);
-  assert(valid_count && "nstd byte copy count overflow");
+  // Division avoids overflowing count * sizeof(T).
+  const bool fits = count <= capacity / sizeof(T);
+  assert(fits && "nstd byte copy count exceeds the buffer size");
   assert(dst != nullptr && "nstd byte copy requires dst is not null");
   assert(src != nullptr && "nstd byte copy requires src is not null");
-  return valid_count && dst != nullptr && src != nullptr;
+  return fits && dst != nullptr && src != nullptr;
 }
 
 template <typename T>
 using byte_return_source_t = std::conditional_t<std::is_trivially_copy_constructible_v<T>, const T&, T&&>;
 
-template <typename T, std::size_t = sizeof(T)>
-using enable_if_byte_return_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
+template <typename T, typename Buffer, std::size_t = sizeof(T)>
+using enable_if_byte_return_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
                                                  std::is_default_constructible_v<T> && std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
 
 } // namespace nstd::detail
 
 template <typename I>
 [[nodiscard]] constexpr auto to_byte(I value) noexcept -> std::enable_if_t<std::is_integral_v<I>, byte> {
+  assert(detail::is_valid_byte_value(value) && "nstd::to_byte value out of range");
   return static_cast<byte>(value);
 }
 
@@ -143,49 +220,46 @@ constexpr auto operator>>=(byte& b, I shift) noexcept -> std::enable_if_t<detail
   return b = b >> shift;
 }
 
-template <typename T>
-auto to_bytes(byte* dst, const T* src, std::size_t count) noexcept -> detail::enable_if_byte_source_t<T> {
-  if (detail::should_copy_bytes<T>(dst, src, count)) {
-    static_cast<void>(std::memmove(dst, src, count * sizeof(T)));
+template <typename T, typename Buffer>
+auto to_bytes(Buffer&& dst, const T* src, std::size_t count) noexcept -> detail::enable_if_byte_source_t<T, Buffer> {
+  using buffer = detail::byte_buffer_t<Buffer>;
+  auto* const bytes = buffer::data(dst);
+  if (detail::should_copy_bytes<T>(bytes, src, count, buffer::capacity)) {
+    static_cast<void>(std::memmove(bytes, src, count * sizeof(T)));
   }
 }
 
-template <typename T>
-auto to_bytes(byte* dst, const T& src) noexcept -> detail::enable_if_byte_source_t<T> {
+// T may be an array, which is copied as a whole.
+template <typename T, typename Buffer>
+auto to_bytes(Buffer&& dst, const T& src) noexcept -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_source_t<T, Buffer>> {
   return ::nstd::to_bytes(dst, std::addressof(src), 1);
 }
 
-template <typename T, std::size_t N>
-auto to_bytes(byte* dst, const T (&src)[N]) noexcept -> detail::enable_if_byte_source_t<T> {
-  return ::nstd::to_bytes(dst, src, N);
-}
-
-template <typename T>
-[[nodiscard]] auto from_bytes(const byte* src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_byte_return_t<T> {
-  assert(src != nullptr && "nstd::from_bytes requires src is not null");
+template <typename T, typename Buffer>
+[[nodiscard]] auto from_bytes(Buffer&& src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_return_t<T, Buffer>> {
+  const auto* const bytes = detail::byte_buffer_t<Buffer>::data(src);
+  assert(bytes != nullptr && "nstd::from_bytes requires src is not null");
   // T() matches is_default_constructible_v; T{} can reject members with explicit default constructors.
   T dst = T();
-  if (src != nullptr) {
-    static_cast<void>(std::memcpy(static_cast<void*>(std::addressof(dst)), src, sizeof(T)));
+  if (bytes != nullptr) {
+    static_cast<void>(std::memcpy(static_cast<void*>(std::addressof(dst)), bytes, sizeof(T)));
   }
   return T(static_cast<detail::byte_return_source_t<T>>(dst));
 }
 
-template <typename T>
-auto from_bytes(T* dst, const byte* src, std::size_t count) noexcept -> detail::enable_if_byte_destination_t<T> {
-  if (detail::should_copy_bytes<T>(dst, src, count)) {
-    static_cast<void>(std::memmove(static_cast<void*>(dst), src, count * sizeof(T)));
+template <typename T, typename Buffer>
+auto from_bytes(T* dst, Buffer&& src, std::size_t count) noexcept -> detail::enable_if_byte_destination_t<T, Buffer> {
+  using buffer = detail::byte_buffer_t<Buffer>;
+  const auto* const bytes = buffer::data(src);
+  if (detail::should_copy_bytes<T>(dst, bytes, count, buffer::capacity)) {
+    static_cast<void>(std::memmove(static_cast<void*>(dst), bytes, count * sizeof(T)));
   }
 }
 
-template <typename T>
-auto from_bytes(T& dst, const byte* src) noexcept -> detail::enable_if_byte_destination_t<T> {
+// T may be an array, which is copied as a whole.
+template <typename T, typename Buffer>
+auto from_bytes(T& dst, Buffer&& src) noexcept -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_destination_t<T, Buffer>> {
   return ::nstd::from_bytes(std::addressof(dst), src, 1);
-}
-
-template <typename T, std::size_t N>
-auto from_bytes(T (&dst)[N], const byte* src) noexcept -> detail::enable_if_byte_destination_t<T> {
-  return ::nstd::from_bytes(dst, src, N);
 }
 
 } // namespace nstd

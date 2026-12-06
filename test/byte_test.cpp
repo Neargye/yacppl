@@ -142,6 +142,38 @@ struct can_from_bytes_into : std::false_type {};
 template <typename T>
 struct can_from_bytes_into<T, std::void_t<decltype(nstd::from_bytes(std::declval<T&>(), std::declval<const nstd::byte*>()))>> : std::true_type {};
 
+template <typename T, typename Buffer, typename = void>
+struct can_to_byte_array : std::false_type {};
+
+template <typename T, typename Buffer>
+struct can_to_byte_array<T, Buffer, std::void_t<decltype(nstd::to_bytes(std::declval<Buffer&>(), std::declval<const T&>()))>> : std::true_type {};
+
+template <typename T, typename Buffer, typename = void>
+struct can_from_byte_array : std::false_type {};
+
+template <typename T, typename Buffer>
+struct can_from_byte_array<T, Buffer, std::void_t<decltype(nstd::from_bytes<T>(std::declval<const Buffer&>()))>> : std::true_type {};
+
+template <typename T, typename Buffer, typename = void>
+struct can_from_byte_array_into : std::false_type {};
+
+template <typename T, typename Buffer>
+struct can_from_byte_array_into<T, Buffer, std::void_t<decltype(nstd::from_bytes(std::declval<T&>(), std::declval<const Buffer&>()))>> : std::true_type {};
+
+template <typename T, typename Buffer, typename = void>
+struct can_count_to_byte_array : std::false_type {};
+
+template <typename T, typename Buffer>
+struct can_count_to_byte_array<T, Buffer, std::void_t<decltype(nstd::to_bytes(std::declval<Buffer&>(), std::declval<const T*>(), std::size_t{1}))>> : std::true_type {};
+
+template <typename T, typename Byte, typename = void>
+struct can_to_byte_pointer : std::false_type {};
+
+template <typename T, typename Byte>
+struct can_to_byte_pointer<T, Byte, std::void_t<decltype(nstd::to_bytes(std::declval<Byte*>(), std::declval<const T&>()))>> : std::true_type {};
+
+constexpr nstd::byte* no_bytes = nullptr;
+
 template <typename T>
 T round_trip(const T& original) {
   std::array<nstd::byte, sizeof(T)> bytes{};
@@ -216,7 +248,42 @@ constexpr bool int128_shifts_are_validated = !std::is_integral_v<int128_shift> |
                                               !nstd::detail::is_valid_byte_shift((static_cast<uint128_shift>(1) << 64) + 1) &&
                                               nstd::detail::is_valid_byte_shift(static_cast<uint128_shift>(std::numeric_limits<unsigned int>::digits - 1)));
 static_assert(int128_shifts_are_validated, "wide extended-integer shift counts must not be truncated before validation.");
+// make_unsigned rejects __int128 where it is not integral.
+template <typename I, typename U>
+constexpr bool wide_byte_values_are_validated() {
+  if constexpr (std::is_integral_v<I>) {
+    return nstd::detail::is_valid_byte_value(static_cast<U>(255)) &&
+           !nstd::detail::is_valid_byte_value((static_cast<U>(1) << 64) + 1) &&
+           !nstd::detail::is_valid_byte_value(static_cast<I>(-1));
+  } else {
+    return true;
+  }
+}
+static_assert(wide_byte_values_are_validated<int128_shift, uint128_shift>(), "wide extended-integer byte values must not be truncated before validation.");
 #endif
+static_assert(can_to_byte_array<std::uint32_t, std::array<nstd::byte, 4>>::value, "a large enough std::array destination must be accepted.");
+static_assert(!can_to_byte_array<std::uint32_t, std::array<nstd::byte, 3>>::value, "a std::array destination must be large enough.");
+static_assert(!can_from_byte_array<std::uint32_t, std::array<nstd::byte, 3>>::value, "a std::array source must be large enough.");
+static_assert(!can_to_byte_array<std::uint32_t, std::array<int, 4>>::value, "a std::array of non-byte elements must be rejected.");
+static_assert(!can_from_byte_array_into<std::uint32_t, std::array<char, 3>>::value, "a std::array source must be large enough.");
+static_assert(can_to_byte_array<std::uint32_t, char[4]>::value && !can_to_byte_array<std::uint32_t, char[3]>::value, "a C array destination must be large enough.");
+static_assert(can_from_byte_array<std::uint32_t, unsigned char[4]>::value && !can_from_byte_array<std::uint32_t, unsigned char[3]>::value, "a C array source must be large enough.");
+static_assert(!can_from_byte_array_into<std::uint32_t, std::byte[3]>::value, "a C array source must be large enough.");
+static_assert(can_to_byte_array<std::uint32_t[2], std::array<nstd::byte, 8>>::value && !can_to_byte_array<std::uint32_t[2], std::array<nstd::byte, 7>>::value,
+              "an array of objects must fit the buffer.");
+static_assert(can_from_byte_array<std::uint32_t, std::array<const char, 4>>::value, "a std::array of const bytes must be accepted as a source.");
+static_assert(!can_to_byte_array<std::uint32_t, const std::array<char, 4>>::value && !can_to_byte_array<std::uint32_t, const char[4]>::value,
+              "a const buffer must be rejected as a destination.");
+static_assert(can_count_to_byte_array<std::uint32_t, std::array<char, 4>>::value && can_count_to_byte_array<std::uint32_t, char[4]>::value,
+              "counted copies must accept sized buffers.");
+static_assert(!can_to_byte_array<std::uint32_t, std::nullptr_t>::value && !can_from_byte_array<std::uint32_t, int>::value, "a non-buffer argument must be rejected through SFINAE.");
+static_assert(can_to_byte_pointer<std::uint32_t, std::byte>::value && can_to_byte_pointer<std::uint32_t, unsigned char>::value && can_to_byte_pointer<std::uint32_t, char>::value,
+              "std::byte, unsigned char and char buffers must be accepted.");
+static_assert(!can_to_byte_pointer<std::uint32_t, signed char>::value && !can_to_byte_pointer<std::uint32_t, const nstd::byte>::value, "other buffers must be rejected.");
+static_assert(nstd::detail::is_valid_byte_value(0) && nstd::detail::is_valid_byte_value(255) && nstd::detail::is_valid_byte_value(true), "byte values must be accepted.");
+static_assert(!nstd::detail::is_valid_byte_value(-1) && !nstd::detail::is_valid_byte_value(256), "values outside the byte range must be rejected.");
+static_assert(!nstd::detail::is_valid_byte_value((std::numeric_limits<unsigned long long>::max)()), "wide values must not be truncated before validation.");
+static_assert(nstd::detail::is_valid_byte_value(static_cast<unsigned char>(255)) && !nstd::detail::is_valid_byte_value(static_cast<signed char>(-1)), "narrow values must be validated.");
 static_assert(std::is_same_v<decltype(&nstd::to_integer<const volatile int>), int (*)(nstd::byte) noexcept>,
               "to_integer returns an unqualified integer value.");
 static_assert(nstd::to_integer(nstd::to_byte(0x7f)) == 0x7f, "integer conversion must round-trip byte values.");
@@ -303,10 +370,41 @@ TEST_CASE("byte copies bypass overloaded addresses and non-trivial return constr
   CHECK(nstd::from_bytes<explicit_copy>(bytes.data()).value == 7);
 
 #if defined(NDEBUG)
-  CHECK(nstd::from_bytes<copy_only>(nullptr).value == 0);
-  CHECK(nstd::from_bytes<move_only>(nullptr).value == 0);
-  CHECK(nstd::from_bytes<explicit_copy>(nullptr).value == 0);
+  CHECK(nstd::from_bytes<copy_only>(no_bytes).value == 0);
+  CHECK(nstd::from_bytes<move_only>(no_bytes).value == 0);
+  CHECK(nstd::from_bytes<explicit_copy>(no_bytes).value == 0);
 #endif
+}
+
+TEST_CASE("byte copies accept std::array buffers and other byte types") {
+  const payload original{42, 7};
+  std::array<nstd::byte, sizeof(payload) + 2> buffer{};
+  nstd::to_bytes(buffer, original);
+  CHECK(nstd::from_bytes<payload>(buffer).value == 42);
+  payload restored{};
+  nstd::from_bytes(restored, buffer);
+  CHECK(restored.flags == 7);
+
+  std::array<std::byte, sizeof(payload)> std_bytes{};
+  nstd::to_bytes(std_bytes.data(), original);
+  CHECK(nstd::from_bytes<payload>(std_bytes.data()).value == 42);
+
+  std::array<unsigned char, sizeof(payload)> unsigned_bytes{};
+  nstd::to_bytes(unsigned_bytes, original);
+  CHECK(nstd::from_bytes<payload>(unsigned_bytes).flags == 7);
+
+  char chars[sizeof(payload)]{};
+  nstd::to_bytes(chars, original);
+  CHECK(nstd::from_bytes<payload>(chars).value == 42);
+
+  const payload pair[] = {{1, 2}, {3, 4}};
+  std::array<unsigned char, sizeof(pair)> pair_bytes{};
+  nstd::to_bytes(pair_bytes, pair, 2);
+  payload restored_pair[2]{};
+  nstd::from_bytes(restored_pair, pair_bytes, 2);
+  CHECK(restored_pair[1].value == 3);
+  const auto& const_bytes = pair_bytes;
+  CHECK(nstd::from_bytes<payload>(const_bytes).flags == 2);
 }
 
 TEST_CASE("byte conversion helpers preserve arrays of trivially copyable objects") {
@@ -377,8 +475,8 @@ TEST_CASE("byte conversion helpers round-trip trusted object representations") {
 }
 
 TEST_CASE("counted byte copies define zero, overflow, and null behavior") {
-  nstd::to_bytes<std::uint32_t>(nullptr, nullptr, 0);
-  nstd::from_bytes<std::uint32_t>(nullptr, nullptr, 0);
+  nstd::to_bytes<std::uint32_t>(no_bytes, nullptr, 0);
+  nstd::from_bytes<std::uint32_t>(nullptr, no_bytes, 0);
 
   const payload source{42, 7};
   payload destination{1, 2};
@@ -401,15 +499,23 @@ TEST_CASE("counted byte copies define zero, overflow, and null behavior") {
 
   const std::uint32_t scalar_source = 42;
   std::uint32_t scalar_destination = 1;
-  nstd::to_bytes<std::uint32_t>(nullptr, scalar_source);
-  nstd::from_bytes<std::uint32_t>(scalar_destination, nullptr);
+  nstd::to_bytes<std::uint32_t>(no_bytes, scalar_source);
+  nstd::from_bytes<std::uint32_t>(scalar_destination, no_bytes);
   CHECK(scalar_destination == 1);
-  CHECK(nstd::from_bytes<std::uint32_t>(nullptr) == 0);
-  nstd::to_bytes<std::uint32_t>(nullptr, &scalar_source, 1);
+  CHECK(nstd::from_bytes<std::uint32_t>(no_bytes) == 0);
+  nstd::to_bytes<std::uint32_t>(no_bytes, &scalar_source, 1);
   nstd::to_bytes<std::uint32_t>(bytes.data(), nullptr, 1);
   nstd::from_bytes<std::uint32_t>(nullptr, bytes.data(), 1);
-  nstd::from_bytes<std::uint32_t>(&scalar_destination, nullptr, 1);
+  nstd::from_bytes<std::uint32_t>(&scalar_destination, no_bytes, 1);
   CHECK(scalar_destination == 1);
+
+  // A count larger than a sized buffer copies nothing.
+  nstd::to_bytes(bytes, &source, 2);
+  for (const auto value : bytes) {
+    CHECK(value == nstd::to_byte(0xa5));
+  }
+  nstd::from_bytes(&destination, bytes, 2);
+  CHECK(destination.value == 1);
 #endif
 }
 

@@ -156,6 +156,11 @@ static_assert(std::is_trivially_copyable<nstd::byte>::value, "nstd::byte must be
 static_assert(sizeof(nstd::byte) == sizeof(unsigned char), "nstd::byte must have byte-sized storage.");
 static_assert(std::is_trivially_copyable<non_default_payload>::value, "non_default_payload must be trivially copyable.");
 static_assert(!std::is_trivially_copyable<nontrivial_payload>::value, "nontrivial_payload must not be trivially copyable.");
+struct incomplete_payload;
+static_assert(!can_to_bytes<incomplete_payload>::value && !can_from_bytes_into<incomplete_payload>::value);
+static_assert(!can_from_bytes<incomplete_payload>::value);
+static_assert(!can_to_bytes<int[]>::value && !can_from_bytes_into<int[]>::value);
+static_assert(can_to_bytes<int[2]>::value && can_from_bytes_into<int[2]>::value);
 static_assert(!can_to_bytes<nontrivial_payload>::value, "to_bytes must reject non-trivially-copyable sources.");
 static_assert(!can_from_bytes<non_default_payload>::value, "from_bytes<T> must reject types without a default constructor.");
 static_assert(!can_from_bytes_into<nontrivial_payload>::value, "from_bytes(T&) must reject non-trivially-copyable destinations.");

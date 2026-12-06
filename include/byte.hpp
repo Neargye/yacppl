@@ -56,10 +56,10 @@ constexpr bool is_valid_byte_shift(I shift) noexcept {
   return shift < static_cast<I>(std::numeric_limits<unsigned int>::digits);
 }
 
-template <typename T>
+template <typename T, std::size_t = sizeof(T)>
 using enable_if_byte_source_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>>;
 
-template <typename T>
+template <typename T, std::size_t = sizeof(T)>
 using enable_if_byte_destination_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T>>;
 
 template <typename T>
@@ -77,7 +77,7 @@ bool can_copy_bytes(void* dst, const void* src, std::size_t count) noexcept {
 template <typename T>
 using byte_return_source_t = std::conditional_t<std::is_trivially_copy_constructible_v<T>, const T&, T&&>;
 
-template <typename T>
+template <typename T, std::size_t = sizeof(T)>
 using enable_if_byte_return_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
                                                 std::is_default_constructible_v<T> && std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
 

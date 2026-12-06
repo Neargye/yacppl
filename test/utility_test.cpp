@@ -682,9 +682,7 @@ TEST_CASE("apply_each supports tuple-like lvalues, const lvalues, and rvalues") 
 }
 
 TEST_CASE("invoke_each and apply_each require discardable callback results") {
-  // With the MSVC standard library, std::is_invocable itself fails hard for some of these results: under Clang for
-  // these function objects, under MSVC also for an incomplete result through a function pointer. Only the accepted
-  // cases are checked with Clang there.
+  // MSVC STL std::is_invocable fails hard for these results under Clang, so clang-cl checks only the accepted cases.
 #if !(defined(_MSC_VER) && defined(__clang__))
   static_assert(!is_detected<invoke_each_result_t, undestroyable_result_callable, int>::value, "a result returned by value must be destructible.");
   static_assert(!is_detected<invoke_each_result_t, incomplete_result_callable, int>::value, "a result returned by value must be complete.");

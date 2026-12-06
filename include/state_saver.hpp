@@ -44,7 +44,7 @@
 // * Object semantics (non-const, non-pointer, non-array, non-function).
 // * Constructible from a non-const lvalue.
 // * Nothrow destructible.
-// * Assignment operator selected by the restore policy.
+// * Assignable as selected by the assignment settings.
 
 // Define settings before including this header and use the same values in every translation unit.
 
@@ -223,8 +223,8 @@ class state_saver {
 #endif
 
   P policy_;
-  T& previous_ref_;
-  T previous_value_;
+  T& object_;
+  T saved_value_;
 
  public:
   state_saver() = delete;
@@ -243,7 +243,7 @@ class state_saver {
   void operator delete[](void*) = delete;
 
   explicit state_saver(T& object) noexcept(std::is_nothrow_constructible<T, T&>::value)
-      : policy_{true}, previous_ref_{object}, previous_value_(object) {}
+      : policy_{true}, object_{object}, saved_value_(object) {}
 
   void dismiss() noexcept {
     policy_.dismiss();
@@ -252,14 +252,14 @@ class state_saver {
   template <typename O = T>
   auto restore() NEARGYE_STATE_SAVER_NOEXCEPT(std::is_nothrow_assignable<O&, O&>::value) -> typename std::enable_if<is_restore_assignable<O>::value>::type {
     NEARGYE_STATE_SAVER_TRY
-      static_cast<void>(previous_ref_ = previous_value_);
+      static_cast<void>(object_ = saved_value_);
     NEARGYE_STATE_SAVER_CATCH
   }
 
   ~state_saver() NEARGYE_STATE_SAVER_NOEXCEPT(std::is_nothrow_assignable<T&, assignable_t>::value) {
     if (policy_.should_execute()) {
       NEARGYE_STATE_SAVER_TRY
-        static_cast<void>(previous_ref_ = static_cast<assignable_t>(previous_value_));
+        static_cast<void>(object_ = static_cast<assignable_t>(saved_value_));
       NEARGYE_STATE_SAVER_CATCH
     }
   }
@@ -343,23 +343,21 @@ saver_success(U&) -> saver_success<U>;
 #  define NEARGYE_STATE_SAVER_COUNTER_END
 #endif
 
-#define NEARGYE_STATE_SAVER_TYPE(s, x) decltype(::nstd::detail::state_saver_type<s, decltype(x)>(x))
+#define NEARGYE_STATE_SAVER_TYPE(saver, object) decltype(::nstd::detail::state_saver_type<saver, decltype(object)>(object))
 
 // Both loops share one flag and run once, so break and continue stay inside this block.
-#define NEARGYE_STATE_SAVER_WITH_(s, x, g, i) for (bool i = true; i; i = false) for (s g{x}; i; i = false)
-#define NEARGYE_STATE_SAVER_WITH(s, x)        NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_WITH_(s, x, NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_OBJECT_, NEARGYE_STATE_SAVER_COUNTER), NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_FLAG_, NEARGYE_STATE_SAVER_COUNTER)) NEARGYE_STATE_SAVER_COUNTER_END
+#define NEARGYE_STATE_SAVER_WITH_(saver, object, guard, flag) for (bool flag = true; flag; flag = false) for (saver guard{object}; flag; flag = false)
+#define NEARGYE_STATE_SAVER_WITH(saver, object)               NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_WITH_(saver, object, NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_OBJECT_, NEARGYE_STATE_SAVER_COUNTER), NEARGYE_STATE_SAVER_STR_CONCAT(NEARGYE_STATE_SAVER_INTERNAL_FLAG_, NEARGYE_STATE_SAVER_COUNTER)) NEARGYE_STATE_SAVER_COUNTER_END
 
-// SAVER_EXIT saves the original variable value and restores on scope exit.
+// Macro forms of saver_exit, saver_fail and saver_success.
 #define MAKE_SAVER_EXIT(name, x) NEARGYE_STATE_SAVER_TYPE(::nstd::saver_exit, x) name{x}
 #define SAVER_EXIT(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_EXIT(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_EXIT_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
 #define WITH_SAVER_EXIT(x)       NEARGYE_STATE_SAVER_WITH(NEARGYE_STATE_SAVER_TYPE(::nstd::saver_exit, x), x)
 
-// SAVER_FAIL saves the original variable value and restores on scope exit when a new exception is being unwound.
 #define MAKE_SAVER_FAIL(name, x) NEARGYE_STATE_SAVER_TYPE(::nstd::saver_fail, x) name{x}
 #define SAVER_FAIL(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_FAIL(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_FAIL_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
 #define WITH_SAVER_FAIL(x)       NEARGYE_STATE_SAVER_WITH(NEARGYE_STATE_SAVER_TYPE(::nstd::saver_fail, x), x)
 
-// SAVER_SUCCESS saves the original variable value and restores on scope exit when no new exception is being unwound.
 #define MAKE_SAVER_SUCCESS(name, x) NEARGYE_STATE_SAVER_TYPE(::nstd::saver_success, x) name{x}
 #define SAVER_SUCCESS(x)            NEARGYE_STATE_SAVER_COUNTER_BEGIN NEARGYE_STATE_SAVER_MAYBE_UNUSED const MAKE_SAVER_SUCCESS(NEARGYE_STATE_SAVER_STR_CONCAT(SAVER_SUCCESS_, NEARGYE_STATE_SAVER_COUNTER), x) NEARGYE_STATE_SAVER_COUNTER_END
 #define WITH_SAVER_SUCCESS(x)       NEARGYE_STATE_SAVER_WITH(NEARGYE_STATE_SAVER_TYPE(::nstd::saver_success, x), x)

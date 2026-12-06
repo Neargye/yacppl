@@ -50,41 +50,40 @@ struct bool_pack {};
 template <bool... B>
 inline constexpr bool all_of_v = std::is_same_v<bool_pack<true, B...>, bool_pack<B..., true>>;
 
-// Discarding a class prvalue materializes it, even when the callback's return type can be named by decltype.
+// Discarding a prvalue result materializes it: the type must be complete, concrete and destructible.
 template <typename R, typename = void>
 struct is_discardable_result : std::bool_constant<std::is_void_v<R> || std::is_reference_v<R>> {};
 
 template <typename R>
 struct is_discardable_result<R, std::void_t<decltype(sizeof(R))>> : std::bool_constant<!std::is_abstract_v<R> && std::is_destructible_v<R>> {};
 
-// A callback qualifies only if its result can also be discarded.
 template <typename F, typename Arg, typename = void>
-struct is_each_invocable : std::false_type {};
+struct is_discardable_invocation : std::false_type {};
 
 template <typename F, typename Arg>
-struct is_each_invocable<F, Arg, std::enable_if_t<std::is_invocable_v<F&, Arg>>> : is_discardable_result<std::invoke_result_t<F&, Arg>> {};
+struct is_discardable_invocation<F, Arg, std::enable_if_t<std::is_invocable_v<F&, Arg>>> : is_discardable_result<std::invoke_result_t<F&, Arg>> {};
 
 // The nothrow query names the result's destructor, so it is instantiated only for valid calls.
 template <typename F, typename Arg>
-struct is_nothrow_each_invocable : std::conjunction<is_each_invocable<F, Arg>, std::is_nothrow_invocable<F&, Arg>> {};
+struct is_nothrow_discardable_invocation : std::conjunction<is_discardable_invocation<F, Arg>, std::is_nothrow_invocable<F&, Arg>> {};
 
 template <typename F, typename... Args>
-using enable_if_invocable_each_t = std::enable_if_t<all_of_v<is_each_invocable<F, Args>::value...>>;
+using enable_if_invocable_each_t = std::enable_if_t<all_of_v<is_discardable_invocation<F, Args>::value...>>;
 
 template <typename F, typename... Args>
-inline constexpr bool is_nothrow_invocable_each_v = all_of_v<is_nothrow_each_invocable<F, Args>::value...>;
+inline constexpr bool is_nothrow_invocable_each_v = all_of_v<is_nothrow_discardable_invocation<F, Args>::value...>;
 
 // ADL also finds get overloads declared after this header, such as ranges::get.
 using std::get;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<is_each_invocable<F, decltype(get<I>(std::declval<Tuple>()))>::value...>>;
+auto test_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<is_discardable_invocation<F, decltype(get<I>(std::declval<Tuple>()))>::value...>>;
 
 template <typename, typename>
 auto test_applicable_each(...) -> std::false_type;
 
 template <typename F, typename Tuple, std::size_t... I>
-auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<(noexcept(get<I>(std::declval<Tuple>())) && is_nothrow_each_invocable<F, decltype(get<I>(std::declval<Tuple>()))>::value)...>>;
+auto test_nothrow_applicable_each(std::index_sequence<I...>) -> std::bool_constant<all_of_v<(noexcept(get<I>(std::declval<Tuple>())) && is_nothrow_discardable_invocation<F, decltype(get<I>(std::declval<Tuple>()))>::value)...>>;
 
 template <typename, typename>
 auto test_nothrow_applicable_each(...) -> std::false_type;
@@ -104,7 +103,7 @@ struct apply_each_traits<F, Tuple, std::void_t<decltype(std::tuple_size<std::rem
 };
 
 template <typename F, typename Tuple, std::size_t... I>
-constexpr void apply_each_impl(F&& f, Tuple&& t, std::index_sequence<I...>) noexcept(apply_each_traits<F, Tuple&&>::is_nothrow) {
+constexpr void apply_each_impl(F&& f, Tuple&& t, std::index_sequence<I...>) {
   // A temporary list keeps callback results alive through the last call on MSVC as well.
   static_cast<void>(std::initializer_list<bool>{(static_cast<void>(std::invoke(f, get<I>(std::forward<Tuple>(t)))), true)...});
 }
@@ -114,8 +113,8 @@ using copy_const_t = std::conditional_t<std::is_const_v<From>, std::add_const_t<
 
 template <typename T, typename U>
 using forward_like_t = std::conditional_t<std::is_lvalue_reference_v<T&&>,
-                                         copy_const_t<std::remove_reference_t<T>, std::remove_reference_t<U>>&,
-                                         copy_const_t<std::remove_reference_t<T>, std::remove_reference_t<U>>&&>;
+                                          copy_const_t<std::remove_reference_t<T>, std::remove_reference_t<U>>&,
+                                          copy_const_t<std::remove_reference_t<T>, std::remove_reference_t<U>>&&>;
 
 template <typename T>
 using enable_if_mutable_t = std::enable_if_t<!std::is_const_v<std::remove_reference_t<T>>, int>;
@@ -136,10 +135,10 @@ inline constexpr bool is_standard_integer_v = std::is_integral_v<T> &&
     ;
 
 template <typename T>
-using require_integral_t = std::enable_if_t<is_standard_integer_v<T>, int>;
+using require_standard_integer_t = std::enable_if_t<is_standard_integer_v<T>, int>;
 
 template <typename T, typename U>
-using require_integral_pair_t = std::enable_if_t<is_standard_integer_v<T> && is_standard_integer_v<U>, int>;
+using require_standard_integer_pair_t = std::enable_if_t<is_standard_integer_v<T> && is_standard_integer_v<U>, int>;
 
 template <auto Start, auto End, auto Inc,
           bool = std::is_integral_v<decltype(Start)> &&
@@ -151,9 +150,9 @@ struct is_valid_constexpr_for_range : std::false_type {};
 template <auto Start, auto End, auto Inc>
 struct is_valid_constexpr_for_range<Start, End, Inc, true> : std::bool_constant<(Inc > 0)> {};
 
-// Number of iterations, computed in the unsigned type so that no intermediate value overflows.
+// Computed in the unsigned type so that no intermediate value overflows.
 template <auto Start, auto End, auto Inc, typename U = std::make_unsigned_t<decltype(Start)>>
-constexpr U constexpr_for_size() noexcept {
+constexpr U constexpr_for_count() noexcept {
   if constexpr (Start < End) {
     const auto distance = static_cast<U>(static_cast<U>(End) - static_cast<U>(Start));
     return static_cast<U>(static_cast<U>(distance - 1U) / static_cast<U>(Inc) + 1U);
@@ -166,7 +165,7 @@ template <auto Start, auto Inc, typename U, U I>
 using constexpr_for_index_t = std::integral_constant<decltype(Start), static_cast<decltype(Start)>(static_cast<U>(static_cast<U>(Start) + static_cast<U>(I * static_cast<U>(Inc))))>;
 
 template <auto Start, auto End, auto Inc>
-using constexpr_for_indices_t = std::make_integer_sequence<std::make_unsigned_t<decltype(Start)>, constexpr_for_size<Start, End, Inc>()>;
+using constexpr_for_indices_t = std::make_integer_sequence<std::make_unsigned_t<decltype(Start)>, constexpr_for_count<Start, End, Inc>()>;
 
 template <typename F, typename I, typename = void>
 struct is_constexpr_for_callable : std::false_type {};
@@ -204,8 +203,8 @@ using bit_cast_return_source_t = std::conditional_t<std::is_trivially_copy_const
 
 template <typename To, typename From>
 using enable_if_bit_cast_t = std::enable_if_t<sizeof(To) == sizeof(From) && std::is_trivially_copyable_v<From> && std::is_trivially_copyable_v<To> &&
-                                             !std::is_volatile_v<From> && !std::is_const_v<To> && !std::is_volatile_v<To> &&
-                                             std::is_default_constructible_v<To> && std::is_trivially_constructible_v<To, bit_cast_return_source_t<To>>, To>;
+                                              !std::is_volatile_v<From> && !std::is_const_v<To> && !std::is_volatile_v<To> &&
+                                              std::is_default_constructible_v<To> && std::is_trivially_constructible_v<To, bit_cast_return_source_t<To>>, To>;
 
 } // namespace nstd::detail
 
@@ -271,7 +270,7 @@ template <typename E>
   return static_cast<std::underlying_type_t<E>>(value);
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_equal(T lhs, U rhs) noexcept {
   if constexpr (std::is_signed_v<T> == std::is_signed_v<U>) {
     return lhs == rhs;
@@ -282,12 +281,12 @@ template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
   }
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_not_equal(T lhs, U rhs) noexcept {
   return !cmp_equal(lhs, rhs);
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_less(T lhs, U rhs) noexcept {
   if constexpr (std::is_signed_v<T> == std::is_signed_v<U>) {
     return lhs < rhs;
@@ -298,22 +297,22 @@ template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
   }
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_greater(T lhs, U rhs) noexcept {
   return cmp_less(rhs, lhs);
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_less_equal(T lhs, U rhs) noexcept {
   return !cmp_less(rhs, lhs);
 }
 
-template <typename T, typename U, detail::require_integral_pair_t<T, U> = 0>
+template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> = 0>
 [[nodiscard]] constexpr bool cmp_greater_equal(T lhs, U rhs) noexcept {
   return !cmp_less(lhs, rhs);
 }
 
-template <typename R, typename T, detail::require_integral_t<R> = 0, detail::require_integral_t<T> = 0>
+template <typename R, typename T, detail::require_standard_integer_t<R> = 0, detail::require_standard_integer_t<T> = 0>
 [[nodiscard]] constexpr bool in_range(T value) noexcept {
   return cmp_greater_equal(value, (std::numeric_limits<R>::min)()) && cmp_less_equal(value, (std::numeric_limits<R>::max)());
 }

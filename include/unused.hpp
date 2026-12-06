@@ -36,8 +36,6 @@ namespace nstd {
 template <typename... Args>
 #if defined(__cpp_constexpr) && __cpp_constexpr >= 201304L
 constexpr
-#else
-inline
 #endif
 void unused(const Args&...) noexcept {}
 

@@ -7,11 +7,13 @@
 #include <iostream>
 #include <string>
 
+// Example only: value must be less than the maximum of T.
 template <typename T>
 nstd::Integral<T> next_value(T value) {
   return static_cast<T>(value + 1);
 }
 
+// Example only: lhs + rhs must not overflow.
 template <typename T>
 nstd::FloatingPoint<T> midpoint(T lhs, T rhs) {
   return (lhs + rhs) / T{2};

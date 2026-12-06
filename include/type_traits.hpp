@@ -187,14 +187,14 @@ struct remove_all_ptr : conditional_t<std::is_pointer<T>::value, remove_all_ptr<
 template <typename T>
 using remove_all_ptr_t = typename remove_all_ptr<T>::type;
 
-// Removes all const, volatile, reference, pointer specifiers from the given type.
+// Strips cv, references and every pointer level.
 template <typename T>
 struct remove_all_cv_ref_ptr : remove_cvref<remove_all_ptr_t<remove_cvref_t<T>>> {};
 
 template <typename T>
 using remove_all_cv_ref_ptr_t = typename remove_all_cv_ref_ptr<T>::type;
 
-// Removes all const, volatile, reference, pointer, array extents specifiers from the given type.
+// Strips cv, references, pointers and array extents at every level.
 template <typename T>
 struct remove_all_cv_ref_ptr_ext
     : conditional_t<std::is_array<remove_all_cv_ref_ptr_t<T>>::value,
@@ -204,7 +204,6 @@ struct remove_all_cv_ref_ptr_ext
 template <typename T>
 using remove_all_cv_ref_ptr_ext_t = typename remove_all_cv_ref_ptr_ext<T>::type;
 
-// Checks whether two types have the same signedness.
 template <typename T, typename U>
 struct is_same_signedness : bool_constant<(std::is_signed<T>::value && std::is_signed<U>::value) || (std::is_unsigned<T>::value && std::is_unsigned<U>::value)> {};
 

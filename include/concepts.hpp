@@ -43,6 +43,10 @@ struct is_null_pointer : std::is_same<typename std::remove_cv<T>::type, std::nul
 template <typename T>
 using remove_ref_t = typename std::remove_reference<T>::type;
 
+// Checks a single-parameter trait on T with references removed.
+template <typename T, template <typename> class Trait>
+using trait_concept_t = typename std::enable_if<Trait<remove_ref_t<T>>::value, T>::type;
+
 } // namespace nstd::detail
 
 template <bool C, typename T = void>
@@ -61,28 +65,28 @@ template <typename T>
 using Reference = TypeConcept<T, std::is_reference<T>::value>;
 
 template <typename T>
-using Const = TypeConcept<T, std::is_const<detail::remove_ref_t<T>>::value>;
+using Const = detail::trait_concept_t<T, std::is_const>;
 
 template <typename T>
 using NotConst = TypeConcept<T, !std::is_const<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Volatile = TypeConcept<T, std::is_volatile<detail::remove_ref_t<T>>::value>;
+using Volatile = detail::trait_concept_t<T, std::is_volatile>;
 
 template <typename T>
 using NotVolatile = TypeConcept<T, !std::is_volatile<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using Void = TypeConcept<T, std::is_void<detail::remove_ref_t<T>>::value>;
+using Void = detail::trait_concept_t<T, std::is_void>;
 
 template <typename T>
-using NullPointer = TypeConcept<T, detail::is_null_pointer<detail::remove_ref_t<T>>::value>;
+using NullPointer = detail::trait_concept_t<T, detail::is_null_pointer>;
 
 template <typename T>
-using Arithmetic = TypeConcept<T, std::is_arithmetic<detail::remove_ref_t<T>>::value>;
+using Arithmetic = detail::trait_concept_t<T, std::is_arithmetic>;
 
 template <typename T>
-using Integral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value>;
+using Integral = detail::trait_concept_t<T, std::is_integral>;
 
 template <typename T>
 using SignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_signed<detail::remove_ref_t<T>>::value>;
@@ -91,37 +95,37 @@ template <typename T>
 using UnsignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_unsigned<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using FloatingPoint = TypeConcept<T, std::is_floating_point<detail::remove_ref_t<T>>::value>;
+using FloatingPoint = detail::trait_concept_t<T, std::is_floating_point>;
 
 template <typename T>
-using Enum = TypeConcept<T, std::is_enum<detail::remove_ref_t<T>>::value>;
+using Enum = detail::trait_concept_t<T, std::is_enum>;
 
 template <typename T>
-using Pointer = TypeConcept<T, std::is_pointer<detail::remove_ref_t<T>>::value>;
+using Pointer = detail::trait_concept_t<T, std::is_pointer>;
 
 template <typename T>
-using MemberPointer = TypeConcept<T, std::is_member_pointer<detail::remove_ref_t<T>>::value>;
+using MemberPointer = detail::trait_concept_t<T, std::is_member_pointer>;
 
 template <typename T>
-using Array = TypeConcept<T, std::is_array<detail::remove_ref_t<T>>::value>;
+using Array = detail::trait_concept_t<T, std::is_array>;
 
 template <typename T>
-using Function = TypeConcept<T, std::is_function<detail::remove_ref_t<T>>::value>;
+using Function = detail::trait_concept_t<T, std::is_function>;
 
 template <typename T>
-using Object = TypeConcept<T, std::is_object<detail::remove_ref_t<T>>::value>;
+using Object = detail::trait_concept_t<T, std::is_object>;
 
 template <typename T>
-using Scalar = TypeConcept<T, std::is_scalar<detail::remove_ref_t<T>>::value>;
+using Scalar = detail::trait_concept_t<T, std::is_scalar>;
 
 template <typename T>
-using Class = TypeConcept<T, std::is_class<detail::remove_ref_t<T>>::value>;
+using Class = detail::trait_concept_t<T, std::is_class>;
 
 template <typename T>
-using Union = TypeConcept<T, std::is_union<detail::remove_ref_t<T>>::value>;
+using Union = detail::trait_concept_t<T, std::is_union>;
 
 template <typename T>
-using TriviallyCopyable = TypeConcept<T, std::is_trivially_copyable<detail::remove_ref_t<T>>::value>;
+using TriviallyCopyable = detail::trait_concept_t<T, std::is_trivially_copyable>;
 
 template <typename T, typename... Args>
 using Constructible = TypeConcept<T, std::is_constructible<T, Args...>::value>;

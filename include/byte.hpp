@@ -63,7 +63,7 @@ template <typename T, std::size_t = sizeof(T)>
 using enable_if_byte_destination_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T>>;
 
 template <typename T>
-bool can_copy_bytes(void* dst, const void* src, std::size_t count) noexcept {
+bool should_copy_bytes(void* dst, const void* src, std::size_t count) noexcept {
   if (count == 0) {
     return false;
   }
@@ -79,7 +79,7 @@ using byte_return_source_t = std::conditional_t<std::is_trivially_copy_construct
 
 template <typename T, std::size_t = sizeof(T)>
 using enable_if_byte_return_t = std::enable_if_t<std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
-                                                std::is_default_constructible_v<T> && std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
+                                                 std::is_default_constructible_v<T> && std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
 
 } // namespace nstd::detail
 
@@ -145,7 +145,7 @@ constexpr auto operator>>=(byte& b, I shift) noexcept -> std::enable_if_t<detail
 
 template <typename T>
 auto to_bytes(byte* dst, const T* src, std::size_t count) noexcept -> detail::enable_if_byte_source_t<T> {
-  if (detail::can_copy_bytes<T>(dst, src, count)) {
+  if (detail::should_copy_bytes<T>(dst, src, count)) {
     static_cast<void>(std::memmove(dst, src, count * sizeof(T)));
   }
 }
@@ -163,7 +163,7 @@ auto to_bytes(byte* dst, const T (&src)[N]) noexcept -> detail::enable_if_byte_s
 template <typename T>
 [[nodiscard]] auto from_bytes(const byte* src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_byte_return_t<T> {
   assert(src != nullptr && "nstd::from_bytes requires src is not null");
-  // Value-initialize as checked by std::is_default_constructible_v; T{} can reject explicit default constructors of members.
+  // T() matches is_default_constructible_v; T{} can reject members with explicit default constructors.
   T dst = T();
   if (src != nullptr) {
     static_cast<void>(std::memcpy(static_cast<void*>(std::addressof(dst)), src, sizeof(T)));
@@ -173,7 +173,7 @@ template <typename T>
 
 template <typename T>
 auto from_bytes(T* dst, const byte* src, std::size_t count) noexcept -> detail::enable_if_byte_destination_t<T> {
-  if (detail::can_copy_bytes<T>(dst, src, count)) {
+  if (detail::should_copy_bytes<T>(dst, src, count)) {
     static_cast<void>(std::memmove(static_cast<void*>(dst), src, count * sizeof(T)));
   }
 }

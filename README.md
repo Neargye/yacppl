@@ -51,7 +51,7 @@ switch (kind) {
 }
 ```
 
-- Place `ATTR_NODISCARD` before a function or after `struct`/`class`.
+- Place `ATTR_NODISCARD` before a function declaration. In C++11 and later it can also follow `struct` or `class` when the compiler supports it on types.
 - Use `ATTR_ASSUME(expr)` as a statement, with a condition that always holds and has no side effects.
 - `ATTR_NO_UNIQUE_ADDRESS` changes layout and `ATTR_TRIVIAL_ABI` changes the calling convention. Compile shared types with the same settings everywhere.
 
@@ -97,6 +97,7 @@ nstd::to_bytes(buffer.data(), header);
 const auto copy = nstd::from_bytes<packet_header>(buffer.data());
 ```
 
+- Shift counts must be nonnegative and less than `std::numeric_limits<unsigned int>::digits`. The operators check this precondition when assertions are enabled.
 - `nstd::to_bytes(dst, p)` copies the pointer itself; `nstd::to_bytes(dst, p, count)` copies `count` objects that `p` points to. `nstd::from_bytes` follows the same rule.
 - Copy only trivially copyable objects, and only bytes that form a valid value of the destination type, such as bytes written by `to_bytes` for the same type. This is not a serialization format. Do not copy base-class or `[[no_unique_address]]` subobjects.
 
@@ -114,7 +115,7 @@ const auto values = std::make_tuple(1, "two", 3.0);
 nstd::constexpr_for<0, 3, 1>([&](auto i) { std::cout << std::get<i>(values) << '\n'; });
 ```
 
-- `nstd::bit_cast<To>(from)` copies between same-size trivially copyable types. Unlike `std::bit_cast`, it is not `constexpr`.
+- `nstd::bit_cast<To>(from)` copies between same-size trivially copyable types. The source must be non-volatile and the destination must be cv-unqualified, default-constructible, and trivially constructible from either a const lvalue or an rvalue of its own type. The bytes must represent a valid destination value. This helper is not `constexpr`.
 - `nstd::constexpr_for<Start, End, Inc>(f)` calls `f` with an `std::integral_constant` for each index from `Start` below `End`. All three values must have the same integral type, and `Inc` must be positive.
 
 [MIT License](LICENSE)

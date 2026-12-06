@@ -383,7 +383,7 @@ TEST_CASE("counted byte copies define zero, overflow, and null behavior") {
   const payload source{42, 7};
   payload destination{1, 2};
   constexpr auto max_count = (std::numeric_limits<std::size_t>::max)() / sizeof(payload);
-  CHECK(nstd::detail::can_copy_bytes<payload>(&destination, &source, max_count));
+  CHECK(nstd::detail::should_copy_bytes<payload>(&destination, &source, max_count));
 
 #if defined(NDEBUG)
   constexpr auto overflow_count = max_count + 1;

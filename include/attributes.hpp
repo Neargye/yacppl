@@ -67,7 +67,7 @@
 #  endif
 #endif
 
-// ATTR_DEPRECATED indicates that the use of the name or entity declared with this attribute is allowed, but discouraged for some reason.
+// ATTR_DEPRECATED marks an entity whose use is allowed but discouraged.
 #if !defined(ATTR_DEPRECATED)
 #  if NEARGYE_ATTR_CPLUSPLUS >= 201402L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(deprecated)
 #    define ATTR_DEPRECATED(MSG) [[deprecated(MSG)]]
@@ -91,7 +91,7 @@
 #  endif
 #endif
 
-// ATTR_FALLTHROUGH indicates that the fall through from the previous case label is intentional and should not be diagnosed by a compiler that warns on fall-through.
+// ATTR_FALLTHROUGH marks an intentional fall-through to the next case label.
 #if !defined(ATTR_FALLTHROUGH)
 #  if NEARGYE_ATTR_CPLUSPLUS >= 201703L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(fallthrough)
 #    define ATTR_FALLTHROUGH [[fallthrough]];
@@ -106,7 +106,7 @@
 #  endif
 #endif
 
-// ATTR_ASSUME gives the optimizer an assumption about an expression. If the expression is false, behavior is undefined on supporting compilers.
+// ATTR_ASSUME lets the optimizer assume an expression is true; if it is false, behavior is undefined.
 #if !defined(ATTR_ASSUME)
 #  if NEARGYE_ATTR_CPLUSPLUS >= 202302L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(assume)
 #    define ATTR_ASSUME(EXPR) [[assume(EXPR)]]

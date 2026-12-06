@@ -47,7 +47,7 @@ int main() {
 
   switch (a) {
     case 1:
-      ATTR_FALLTHROUGH
+      ATTR_FALLTHROUGH;
     default:
       break;
   }

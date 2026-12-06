@@ -45,7 +45,7 @@ if (ATTR_UNLIKELY(error)) {
 switch (kind) {
   case 1:
     prepare();
-    ATTR_FALLTHROUGH // Includes the semicolon.
+    ATTR_FALLTHROUGH;
   case 2:
     run();
 }

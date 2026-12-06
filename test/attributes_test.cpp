@@ -9,7 +9,7 @@ int fallthrough_value(int value) {
   switch (value) {
     case 1:
       result += 1;
-      ATTR_FALLTHROUGH
+      ATTR_FALLTHROUGH;
     case 2:
       result += 2;
       break;

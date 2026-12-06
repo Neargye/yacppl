@@ -91,16 +91,16 @@
 #  endif
 #endif
 
-// ATTR_FALLTHROUGH marks an intentional fall-through to the next case label.
+// ATTR_FALLTHROUGH; marks an intentional fall-through to the next case label.
 #if !defined(ATTR_FALLTHROUGH)
 #  if NEARGYE_ATTR_CPLUSPLUS >= 201703L && NEARGYE_ATTR_HAS_CPP_ATTRIBUTE(fallthrough)
-#    define ATTR_FALLTHROUGH [[fallthrough]];
+#    define ATTR_FALLTHROUGH [[fallthrough]]
 #  elif defined(__clang__) && NEARGYE_ATTR_CPLUSPLUS >= 201103L
-#    define ATTR_FALLTHROUGH [[clang::fallthrough]];
+#    define ATTR_FALLTHROUGH [[clang::fallthrough]]
 #  elif defined(__GNUC__) && __GNUC__ >= 7 && NEARGYE_ATTR_CPLUSPLUS >= 201103L
-#    define ATTR_FALLTHROUGH [[gnu::fallthrough]];
+#    define ATTR_FALLTHROUGH [[gnu::fallthrough]]
 #  elif (defined(__clang__) || defined(__GNUC__)) && NEARGYE_ATTR_HAS_ATTRIBUTE(fallthrough)
-#    define ATTR_FALLTHROUGH __attribute__((__fallthrough__));
+#    define ATTR_FALLTHROUGH __attribute__((__fallthrough__))
 #  else
 #    define ATTR_FALLTHROUGH /*fallthrough*/
 #  endif

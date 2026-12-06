@@ -99,7 +99,7 @@ struct is_variadic_concept_well_formed {
   static const bool value = decltype(test<T>(0))::value;
 };
 
-template <typename T, typename Enable = nstd::EnableIf<std::is_integral<T>::value>>
+template <typename T, typename = nstd::Integral<T>>
 T add_one(T value) {
   return static_cast<T>(value + 1);
 }
@@ -123,8 +123,6 @@ TEST_CASE("concept aliases participate in SFINAE") {
 }
 
 TEST_CASE("concept aliases preserve the constrained type") {
-  static_assert(std::is_same<nstd::EnableIf<true, int>, int>::value, "EnableIf must expose the requested type.");
-  static_assert(std::is_same<nstd::TypeConcept<int, true>, int>::value, "TypeConcept must expose T.");
   static_assert(std::is_same<nstd::RValue<int>, int&&>::value, "RValue must expose an rvalue reference.");
   static_assert(std::is_same<nstd::LValue<int&>, int&>::value, "LValue must preserve an lvalue reference.");
   static_assert(std::is_same<nstd::Const<const int>, const int>::value, "Const must preserve const-qualified types.");

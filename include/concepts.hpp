@@ -43,38 +43,35 @@ struct is_null_pointer : std::is_same<typename std::remove_cv<T>::type, std::nul
 template <typename T>
 using remove_ref_t = typename std::remove_reference<T>::type;
 
+template <typename T, bool C>
+using type_concept_t = typename std::enable_if<C, T>::type;
+
 // Checks a single-parameter trait on T with references removed.
 template <typename T, template <typename> class Trait>
-using trait_concept_t = typename std::enable_if<Trait<remove_ref_t<T>>::value, T>::type;
+using trait_concept_t = type_concept_t<T, Trait<remove_ref_t<T>>::value>;
 
 } // namespace nstd::detail
 
-template <bool C, typename T = void>
-using EnableIf = typename std::enable_if<C, T>::type;
-
-template <typename T, bool C>
-using TypeConcept = EnableIf<C, T>;
+template <typename T>
+using RValue = detail::type_concept_t<T, std::is_rvalue_reference<T&&>::value && !std::is_const<detail::remove_ref_t<T>>::value>&&;
 
 template <typename T>
-using RValue = TypeConcept<T, std::is_rvalue_reference<T&&>::value && !std::is_const<detail::remove_ref_t<T>>::value>&&;
+using LValue = detail::type_concept_t<T, std::is_lvalue_reference<T&&>::value>;
 
 template <typename T>
-using LValue = TypeConcept<T, std::is_lvalue_reference<T&&>::value>;
-
-template <typename T>
-using Reference = TypeConcept<T, std::is_reference<T>::value>;
+using Reference = detail::type_concept_t<T, std::is_reference<T>::value>;
 
 template <typename T>
 using Const = detail::trait_concept_t<T, std::is_const>;
 
 template <typename T>
-using NotConst = TypeConcept<T, !std::is_const<detail::remove_ref_t<T>>::value>;
+using NotConst = detail::type_concept_t<T, !std::is_const<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
 using Volatile = detail::trait_concept_t<T, std::is_volatile>;
 
 template <typename T>
-using NotVolatile = TypeConcept<T, !std::is_volatile<detail::remove_ref_t<T>>::value>;
+using NotVolatile = detail::type_concept_t<T, !std::is_volatile<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
 using Void = detail::trait_concept_t<T, std::is_void>;
@@ -89,10 +86,10 @@ template <typename T>
 using Integral = detail::trait_concept_t<T, std::is_integral>;
 
 template <typename T>
-using SignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_signed<detail::remove_ref_t<T>>::value>;
+using SignedIntegral = detail::type_concept_t<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_signed<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
-using UnsignedIntegral = TypeConcept<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_unsigned<detail::remove_ref_t<T>>::value>;
+using UnsignedIntegral = detail::type_concept_t<T, std::is_integral<detail::remove_ref_t<T>>::value && std::is_unsigned<detail::remove_ref_t<T>>::value>;
 
 template <typename T>
 using FloatingPoint = detail::trait_concept_t<T, std::is_floating_point>;
@@ -128,43 +125,43 @@ template <typename T>
 using TriviallyCopyable = detail::trait_concept_t<T, std::is_trivially_copyable>;
 
 template <typename T, typename... Args>
-using Constructible = TypeConcept<T, std::is_constructible<T, Args...>::value>;
+using Constructible = detail::type_concept_t<T, std::is_constructible<T, Args...>::value>;
 
 template <typename T, typename... Args>
-using NothrowConstructible = TypeConcept<T, std::is_nothrow_constructible<T, Args...>::value>;
+using NothrowConstructible = detail::type_concept_t<T, std::is_nothrow_constructible<T, Args...>::value>;
 
 template <typename T>
-using DefaultConstructible = TypeConcept<T, std::is_default_constructible<T>::value>;
+using DefaultConstructible = detail::type_concept_t<T, std::is_default_constructible<T>::value>;
 
 template <typename T>
-using CopyConstructible = TypeConcept<T, std::is_copy_constructible<T>::value>;
+using CopyConstructible = detail::type_concept_t<T, std::is_copy_constructible<T>::value>;
 
 template <typename T>
-using MoveConstructible = TypeConcept<T, std::is_move_constructible<T>::value>;
+using MoveConstructible = detail::type_concept_t<T, std::is_move_constructible<T>::value>;
 
 template <typename T>
-using Destructible = TypeConcept<T, std::is_destructible<T>::value>;
+using Destructible = detail::type_concept_t<T, std::is_destructible<T>::value>;
 
 template <typename T>
-using NothrowDestructible = TypeConcept<T, std::is_nothrow_destructible<T>::value>;
+using NothrowDestructible = detail::type_concept_t<T, std::is_nothrow_destructible<T>::value>;
 
 template <typename T, typename U>
-using Assignable = TypeConcept<T, std::is_assignable<T, U>::value>;
+using Assignable = detail::type_concept_t<T, std::is_assignable<T, U>::value>;
 
 template <typename T, typename U>
-using NothrowAssignable = TypeConcept<T, std::is_nothrow_assignable<T, U>::value>;
+using NothrowAssignable = detail::type_concept_t<T, std::is_nothrow_assignable<T, U>::value>;
 
 template <typename T>
-using CopyAssignable = TypeConcept<T, std::is_copy_assignable<T>::value>;
+using CopyAssignable = detail::type_concept_t<T, std::is_copy_assignable<T>::value>;
 
 template <typename T>
-using MoveAssignable = TypeConcept<T, std::is_move_assignable<T>::value>;
+using MoveAssignable = detail::type_concept_t<T, std::is_move_assignable<T>::value>;
 
 template <typename T, typename U>
-using Same = TypeConcept<T, std::is_same<T, U>::value>;
+using Same = detail::type_concept_t<T, std::is_same<T, U>::value>;
 
 template <typename T, typename To>
-using ConvertibleTo = TypeConcept<T, std::is_convertible<T, To>::value>;
+using ConvertibleTo = detail::type_concept_t<T, std::is_convertible<T, To>::value>;
 
 } // namespace nstd
 

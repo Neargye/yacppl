@@ -128,11 +128,15 @@ inline constexpr bool is_writable_byte_buffer_v = is_byte_element_v<typename byt
 template <typename Buffer>
 inline constexpr bool is_readable_byte_buffer_v = is_byte_element_v<std::remove_const_t<typename byte_buffer_t<Buffer>::element_type>>;
 
+template <typename T>
+inline constexpr bool is_byte_object_v = std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>;
+
+// sizeof(T) rejects incomplete types before the trait checks.
 template <typename T, typename Buffer, std::size_t = sizeof(T)>
-using enable_if_byte_source_t = std::enable_if_t<is_writable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_volatile_v<T>>;
+using enable_if_byte_source_t = std::enable_if_t<is_writable_byte_buffer_v<Buffer> && is_byte_object_v<T>>;
 
 template <typename T, typename Buffer, std::size_t = sizeof(T)>
-using enable_if_byte_destination_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T>>;
+using enable_if_byte_destination_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && is_byte_object_v<T> && !std::is_const_v<T>>;
 
 template <typename T, typename Buffer, typename R>
 using enable_if_fits_t = std::enable_if_t<(sizeof(T) <= byte_buffer_t<Buffer>::capacity), R>;
@@ -154,8 +158,8 @@ template <typename T>
 using byte_return_source_t = std::conditional_t<std::is_trivially_copy_constructible_v<T>, const T&, T&&>;
 
 template <typename T, typename Buffer, std::size_t = sizeof(T)>
-using enable_if_byte_return_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && std::is_trivially_copyable_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> &&
-                                                 std::is_default_constructible_v<T> && std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
+using enable_if_byte_return_t = std::enable_if_t<is_readable_byte_buffer_v<Buffer> && is_byte_object_v<T> && !std::is_const_v<T> && std::is_default_constructible_v<T> &&
+                                                 std::is_trivially_constructible_v<T, byte_return_source_t<T>>, T>;
 
 } // namespace nstd::detail
 
@@ -236,18 +240,6 @@ auto to_bytes(Buffer&& dst, const T& src) noexcept -> detail::enable_if_fits_t<T
 }
 
 template <typename T, typename Buffer>
-[[nodiscard]] auto from_bytes(Buffer&& src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_return_t<T, Buffer>> {
-  const auto* const bytes = detail::byte_buffer_t<Buffer>::data(src);
-  assert(bytes != nullptr && "nstd::from_bytes requires src is not null");
-  // T() matches is_default_constructible_v; T{} can reject members with explicit default constructors.
-  T dst = T();
-  if (bytes != nullptr) {
-    static_cast<void>(std::memcpy(static_cast<void*>(std::addressof(dst)), bytes, sizeof(T)));
-  }
-  return T(static_cast<detail::byte_return_source_t<T>>(dst));
-}
-
-template <typename T, typename Buffer>
 auto from_bytes(T* dst, Buffer&& src, std::size_t count) noexcept -> detail::enable_if_byte_destination_t<T, Buffer> {
   using buffer = detail::byte_buffer_t<Buffer>;
   const auto* const bytes = buffer::data(src);
@@ -260,6 +252,14 @@ auto from_bytes(T* dst, Buffer&& src, std::size_t count) noexcept -> detail::ena
 template <typename T, typename Buffer>
 auto from_bytes(T& dst, Buffer&& src) noexcept -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_destination_t<T, Buffer>> {
   return ::nstd::from_bytes(std::addressof(dst), src, 1);
+}
+
+template <typename T, typename Buffer>
+[[nodiscard]] auto from_bytes(Buffer&& src) noexcept(std::is_nothrow_default_constructible_v<T> && std::is_nothrow_constructible_v<T, detail::byte_return_source_t<T>>) -> detail::enable_if_fits_t<T, Buffer, detail::enable_if_byte_return_t<T, Buffer>> {
+  // T() matches is_default_constructible_v; T{} can reject members with explicit default constructors.
+  T dst = T();
+  ::nstd::from_bytes(dst, src);
+  return T(static_cast<detail::byte_return_source_t<T>>(dst));
 }
 
 } // namespace nstd

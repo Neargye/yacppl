@@ -134,9 +134,6 @@ inline constexpr bool is_standard_integer_v = std::is_integral_v<T> &&
 #endif
     ;
 
-template <typename T>
-using require_standard_integer_t = std::enable_if_t<is_standard_integer_v<T>, int>;
-
 template <typename T, typename U>
 using require_standard_integer_pair_t = std::enable_if_t<is_standard_integer_v<T> && is_standard_integer_v<U>, int>;
 
@@ -329,7 +326,7 @@ template <typename T, typename U, detail::require_standard_integer_pair_t<T, U> 
   return !cmp_less(lhs, rhs);
 }
 
-template <typename R, typename T, detail::require_standard_integer_t<R> = 0, detail::require_standard_integer_t<T> = 0>
+template <typename R, typename T, detail::require_standard_integer_pair_t<R, T> = 0>
 [[nodiscard]] constexpr bool in_range(T value) noexcept {
   return cmp_greater_equal(value, (std::numeric_limits<R>::min)()) && cmp_less_equal(value, (std::numeric_limits<R>::max)());
 }
